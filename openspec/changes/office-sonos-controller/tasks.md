@@ -18,7 +18,7 @@
 - [x] 3.2 Implement Sonos household discovery and administrator selection, staging replacement connections until complete; verify single, multiple, failed and cancelled authorization paths preserve the correct connection.
 - [x] 3.3 Persist the encrypted connection and Data Protection key ring in separate Azure blobs, protect keys and the Sonos client secret with Key Vault, and access Azure using managed identity; verify restart recovery, protected contents and missing or invalid configuration.
 - [x] 3.4 Implement server-side token refresh and connection replacement with blob-lease coordination and conditional writes across overlapping revisions; verify concurrent operations, lease loss, token replacement, revocation and transient errors with tests.
-- [ ] 3.5 Add administrator connection and household selection UI, connection status and setup documentation; verify role restrictions and the complete setup flow with mocked Sonos responses.
+- [x] 3.5 Add administrator connection and household selection UI, connection status and setup documentation; verify role restrictions and the complete setup flow with mocked Sonos responses.
 
 ## 4. Playback control
 

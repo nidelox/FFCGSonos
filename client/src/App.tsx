@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { InteractionRequiredAuthError, InteractionStatus } from '@azure/msal-browser'
 import { useIsAuthenticated, useMsal } from '@azure/msal-react'
 import { apiScopes, isIdentityConfigurationComplete } from './authConfig'
+import SonosConnectionPanel from './SonosConnectionPanel'
 import './App.css'
 
-type AccessState = 'idle' | 'checking' | 'authorized' | 'denied' | 'error'
+type AccessState = 'idle' | 'checking' | 'authorized' | 'administrator' | 'denied' | 'error'
 
 function App() {
   const isAuthenticated = useIsAuthenticated()
@@ -13,6 +14,24 @@ function App() {
   const [accessError, setAccessError] = useState('')
   const [actionError, setActionError] = useState('')
   const [retryCount, setRetryCount] = useState(0)
+
+  const getApiAccessToken = useCallback(async () => {
+    const account = accounts[0]
+    if (!account) {
+      throw new Error('No signed-in account is available.')
+    }
+
+    try {
+      const token = await instance.acquireTokenSilent({ account, scopes: apiScopes })
+      return token.accessToken
+    } catch (error) {
+      if (error instanceof InteractionRequiredAuthError) {
+        await instance.acquireTokenRedirect({ account, scopes: apiScopes })
+      }
+
+      throw error
+    }
+  }, [accounts, instance])
 
   useEffect(() => {
     if (!isIdentityConfigurationComplete || !isAuthenticated || inProgress !== InteractionStatus.None) {
@@ -43,7 +62,22 @@ function App() {
         if (!active) return
 
         if (response.status === 403) {
-          setAccessState('denied')
+          const administratorResponse = await fetch('/api/access/administrator', {
+            headers: { Authorization: `Bearer ${token.accessToken}` },
+            signal: controller.signal,
+          })
+          if (!active) return
+
+          if (administratorResponse.ok) {
+            setAccessState('administrator')
+          } else if (administratorResponse.status === 403) {
+            setAccessState('denied')
+          } else if (administratorResponse.status === 401) {
+            setAccessError('Your sign-in could not be authorized. Sign in again to continue.')
+            setAccessState('error')
+          } else {
+            throw new Error(`Administrator access check failed with HTTP ${administratorResponse.status}.`)
+          }
           return
         }
 
@@ -132,35 +166,45 @@ function App() {
       )}
 
       {isIdentityConfigurationComplete && isAuthenticated && (
-        <section className="status-card" aria-live="polite">
-          {inProgress !== InteractionStatus.None || accessState === 'checking' ? (
-            <p role="status">Checking your office controller access…</p>
-          ) : accessState === 'authorized' ? (
-            <>
-              <h2>Controller access granted</h2>
-              <p>You are signed in and can use the office controller.</p>
-            </>
-          ) : accessState === 'denied' ? (
-            <>
-              <h2>Access denied</h2>
-              <p>Your account is not assigned the Sonos controller role. Contact an administrator if you need access.</p>
-            </>
-          ) : accessState === 'error' ? (
-            <>
-              <h2>Access could not be verified</h2>
-              <p className="error-message" role="alert">{accessError}</p>
-              <button type="button" onClick={() => setRetryCount((count) => count + 1)}>
-                Try again
-              </button>
-            </>
-          ) : (
-            <p role="status">Preparing your session…</p>
+        <>
+          <section className="status-card" aria-live="polite">
+            {inProgress !== InteractionStatus.None || accessState === 'checking' ? (
+              <p role="status">Checking your office controller access…</p>
+            ) : accessState === 'authorized' ? (
+              <>
+                <h2>Controller access granted</h2>
+                <p>You are signed in and can use the office controller.</p>
+              </>
+            ) : accessState === 'administrator' ? (
+              <>
+                <h2>Administrator access granted</h2>
+                <p>You can manage the shared Sonos connection. Playback requires the separate controller role.</p>
+              </>
+            ) : accessState === 'denied' ? (
+              <>
+                <h2>Access denied</h2>
+                <p>Your account is not assigned the Sonos controller role. Contact an administrator if you need access.</p>
+              </>
+            ) : accessState === 'error' ? (
+              <>
+                <h2>Access could not be verified</h2>
+                <p className="error-message" role="alert">{accessError}</p>
+                <button type="button" onClick={() => setRetryCount((count) => count + 1)}>
+                  Try again
+                </button>
+              </>
+            ) : (
+              <p role="status">Preparing your session…</p>
+            )}
+            <button className="secondary-button" type="button" onClick={signOut}>
+              Sign out
+            </button>
+            {actionError && <p className="error-message" role="alert">{actionError}</p>}
+          </section>
+          {(accessState === 'authorized' || accessState === 'administrator') && (
+            <SonosConnectionPanel getApiAccessToken={getApiAccessToken} />
           )}
-          <button className="secondary-button" type="button" onClick={signOut}>
-            Sign out
-          </button>
-          {actionError && <p className="error-message" role="alert">{actionError}</p>}
-        </section>
+        </>
       )}
     </main>
   )

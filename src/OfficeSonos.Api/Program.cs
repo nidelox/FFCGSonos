@@ -52,6 +52,12 @@ builder.Services.AddAuthorization(options =>
         policy.RequireAuthenticatedUser()
             .RequireRole(AuthorizationPolicies.AdministratorRole)
             .AddRequirements(new ApiScopeRequirement(requiredScope)));
+    options.AddPolicy(AuthorizationPolicies.ControllerOrAdministrator, policy =>
+        policy.RequireAuthenticatedUser()
+            .RequireRole(
+                AuthorizationPolicies.ControllerRole,
+                AuthorizationPolicies.AdministratorRole)
+            .AddRequirements(new ApiScopeRequirement(requiredScope)));
 });
 
 var app = builder.Build();

@@ -108,6 +108,27 @@ the configured container. The API stores only hashed state and browser-binding
 values in short-lived transaction blobs; each callback consumes its transaction
 conditionally so concurrent or replayed callbacks cannot both succeed.
 
+### Connect the office Sonos account
+
+Assign the `Sonos.Administrator` app role to the account that will manage the
+shared Sonos connection. This role is separate from `Sonos.Controller`; an
+administrator who will also use playback must be assigned both roles. Sign in
+to the application with the administrator account and use **Connect Sonos** or
+**Reconnect Sonos** in the connection panel. The administrator role does not
+grant playback access; assign the separate controller role when the same person
+also needs to use playback. The browser is redirected to Sonos for consent, then
+returned to the application to discover households. If Sonos returns more than
+one household, select the office household to finish. A failed or cancelled
+flow does not replace an existing connection.
+
+The connection panel reports when setup is needed, which household is connected,
+when the Sonos authorization must be renewed by an administrator, or when
+Sonos/storage is temporarily unavailable. For local setup, first configure the
+Sonos integration client ID, secret and public HTTPS callback URL described
+above; in Azure, also configure the managed identity, Blob Storage, Data
+Protection and Key Vault settings. The authorization callback must be registered
+with Sonos as `https://<application-host>/api/sonos/callback`.
+
 In Development, the connection is stored as protected data under the current
 user's local application-data directory, and Data Protection uses its normal
 local key ring. On Windows, the key ring is protected by DPAPI. In Azure, use

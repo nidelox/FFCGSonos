@@ -140,7 +140,7 @@ public sealed class SonosHouseholdSelectionTests
     }
 
     [Fact]
-    public async Task HouseholdDiscoveryRequiresAdministratorRole()
+    public async Task SonosConnectionManagementRequiresAdministratorRole()
     {
         using var factory = CreateFactory(
             new FakeSonosHouseholdClient(["household-one"]),
@@ -152,9 +152,17 @@ public sealed class SonosHouseholdSelectionTests
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", EntraApiFactory.CreateToken(role: "Sonos.Controller"));
 
-        var response = await client.GetAsync("/api/sonos/authorization/households");
+        var startResponse = await client.PostAsync("/api/sonos/authorization/start", content: null);
+        var discoveryResponse = await client.GetAsync("/api/sonos/authorization/households");
+        var selectionResponse = await client.PostAsJsonAsync(
+            "/api/sonos/authorization/households",
+            new { householdId = "household-one" });
+        var cancelResponse = await client.DeleteAsync("/api/sonos/authorization/pending");
 
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, startResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, discoveryResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, selectionResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, cancelResponse.StatusCode);
     }
 
     [Fact]

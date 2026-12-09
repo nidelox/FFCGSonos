@@ -79,12 +79,25 @@ describe('App', () => {
       cloudGraphHostName: '',
       msGraphHost: '',
     })
-    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 200 }))
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input) === '/api/access/controller') {
+        return new Response(null, { status: 200 })
+      }
+
+      if (String(input) === '/api/access/administrator') {
+        return new Response(null, { status: 403 })
+      }
+
+      return new Response(
+        JSON.stringify({ status: 'notConnected', householdId: null }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    })
 
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: 'Controller access granted' })).toBeInTheDocument()
-    expect(acquireTokenSilent).toHaveBeenCalledOnce()
+    expect(acquireTokenSilent).toHaveBeenCalled()
     expect(fetch).toHaveBeenCalledWith(
       '/api/access/controller',
       expect.objectContaining({
@@ -125,5 +138,51 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument()
     expect(screen.getByText(/not assigned the Sonos controller role/)).toBeInTheDocument()
     expect(logoutRedirect).not.toHaveBeenCalled()
+  })
+
+  it('lets an administrator manage the connection without the controller role', async () => {
+    vi.mocked(useIsAuthenticated).mockReturnValue(true)
+    vi.mocked(useMsal).mockReturnValue({
+      accounts: [account],
+      inProgress: InteractionStatus.None,
+      instance: msalInstance,
+      logger,
+    })
+    acquireTokenSilent.mockResolvedValue({
+      accessToken: 'test-access-token',
+      account,
+      authority: 'https://login.microsoftonline.com/test-tenant',
+      uniqueId: 'employee',
+      tenantId: 'test-tenant',
+      scopes: ['api://office-sonos/access_as_user'],
+      idToken: '',
+      idTokenClaims: {},
+      fromCache: true,
+      expiresOn: new Date(Date.now() + 60_000),
+      extExpiresOn: new Date(Date.now() + 60_000),
+      tokenType: 'Bearer',
+      correlationId: 'test',
+      cloudGraphHostName: '',
+      msGraphHost: '',
+    })
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input) === '/api/access/controller') {
+        return new Response(null, { status: 403 })
+      }
+
+      if (String(input) === '/api/access/administrator') {
+        return new Response(null, { status: 200 })
+      }
+
+      return new Response(
+        JSON.stringify({ status: 'notConnected', householdId: null }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: 'Administrator access granted' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Connect Sonos' })).toBeInTheDocument()
   })
 })

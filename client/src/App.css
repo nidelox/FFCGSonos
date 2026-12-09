@@ -31,6 +31,44 @@
   box-shadow: 0 1rem 2.5rem rgb(15 23 42 / 7%);
 }
 
+.connection-card {
+  margin-top: 1rem;
+}
+
+.household-selection {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.household-selection label {
+  color: #0f172a;
+  font-weight: 650;
+}
+
+.household-selection select {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.6rem;
+  background: #fff;
+  color: #0f172a;
+  font: inherit;
+}
+
+.household-selection select:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 3px;
+}
+
+.connection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
 .status-card h2 {
   margin: 0 0 0.6rem;
   color: #0f172a;
@@ -74,6 +112,10 @@ button:disabled {
   background: transparent;
   color: #1d4ed8;
   padding-inline: 0;
+}
+
+.connection-actions .secondary-button {
+  margin-top: 0;
 }
 
 .secondary-button:hover:enabled {
