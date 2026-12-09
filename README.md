@@ -5,6 +5,11 @@
 Use separate single-tenant app registrations for the API and the React single-page
 application (SPA).
 
+For Bicep provisioning, see [office-sonos-entra](office-sonos-entra/README.md).
+That template uses a tenant-specific API identifier URI; use its `apiAudience`
+and `apiScope` outputs instead of the client-ID-based URI described in the manual
+steps below.
+
 ### Register and configure the API
 
 1. In the API app registration, open **Expose an API** and set the Application ID
