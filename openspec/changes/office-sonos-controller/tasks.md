@@ -1,10 +1,8 @@
-# Tasks
-
 ## 1. Application foundations
 
-- [ ] 1.1 Scaffold the ASP.NET Core API, React app and their test projects; verify both applications build and the test runners execute.
-- [ ] 1.2 Add configuration and local run instructions for the frontend, API and HTTPS callback without checked-in secrets; verify the documented local startup commands.
-- [ ] 1.3 Package the frontend assets and API in one container image; verify the image builds and serves both the app and API.
+- [x] 1.1 Scaffold the ASP.NET Core API, React app and their test projects; verify both applications build and the test runners execute.
+- [x] 1.2 Add configuration and local run instructions for the frontend, API and HTTPS callback without checked-in secrets; verify the documented local startup commands.
+- [x] 1.3 Package the frontend assets and API in one container image; verify the image builds and serves both the app and API.
 
 ## 2. Office access
 

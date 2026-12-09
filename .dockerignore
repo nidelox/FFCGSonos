@@ -1,0 +1,6 @@
+.git
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+client/.env*
