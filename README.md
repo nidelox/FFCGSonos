@@ -160,6 +160,39 @@ Blob and Key Vault settings at startup. Create the container referenced by
 `DataProtection:KeyBlobUri` before starting the API; the API creates its
 authorization-state and connection containers when needed.
 
+## Playback controls and operational recovery
+
+Playback is limited to existing groups in the selected office household. Select
+a group to view its playback state, available track metadata, volume and mute
+state. The controls can play, pause, skip to the previous or next track, set
+volume from 0 to 100, and mute or unmute. Skip and pause controls are disabled
+when Sonos reports that the current source does not support them; Sonos may
+still reject a command, in which case the controller reports the failure and
+does not show it as successful. The app does not search for or start music,
+change group membership, or schedule playback.
+
+Group IDs can change when speakers are regrouped. If a selected group
+disappears, the controller refreshes the group list and asks the user to select
+an available group. Playback is refreshed when a group is selected and after
+each command, then polled every 15 seconds while the page is visible. On
+successive failures, polling backs off to 30, 60 and at most 120 seconds; it
+also honors a longer Sonos `Retry-After` value. The last known playback remains
+visible when available during an outage and is marked as potentially stale
+until a refresh succeeds.
+
+For recovery, an administrator should use **Connect Sonos** when initial setup
+is missing or **Reconnect Sonos** when the authorization requires renewal. If
+multiple households are returned, select the office household. A failed
+reconnection does not replace the existing connection. For temporary Sonos
+rate limits or outages, let automatic retries continue or retry after the
+service recovers. If connection status or authorization storage is unavailable,
+check Blob Storage and Key Vault availability, the managed identity's role
+assignments, and the configured resource URIs before retrying. Do not delete
+the connection blob or Data Protection key blob during recovery; retain older
+Key Vault key versions needed to decrypt existing data. Employees need the
+`Sonos.Controller` role to use playback; administrators need `Sonos.Administrator`
+to manage the shared account, and the roles are independent.
+
 ## Build and run the container
 
 From the repository root:

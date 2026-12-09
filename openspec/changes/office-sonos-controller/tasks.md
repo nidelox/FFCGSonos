@@ -26,7 +26,7 @@
 - [x] 4.2 Handle vanished groups, stale state, rate limits and Sonos outages explicitly; verify refresh and error responses with mocked Sonos calls.
 - [x] 4.3 Build the group selector, now-playing display, playback and volume controls; verify missing metadata, command errors and state changes with frontend tests.
 - [x] 4.4 Poll while the controller is active, refresh after commands and back off on failures; verify external changes appear after a successful refresh and unavailable data is marked stale.
-- [ ] 4.5 Document supported controls, Sonos limitations, secure storage prerequisites and operational recovery; verify the documented setup matches the implemented behavior.
+- [x] 4.5 Document supported controls, Sonos limitations, secure storage prerequisites and operational recovery; verify the documented setup matches the implemented behavior.
 
 ## 5. End-to-end verification
 
