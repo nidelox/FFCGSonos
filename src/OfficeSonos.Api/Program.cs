@@ -1,14 +1,56 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.Identity.Web;
+using OfficeSonos.Api.Authorization;
+
 var builder = WebApplication.CreateBuilder(args);
 
+var azureAd = builder.Configuration.GetSection("AzureAd");
 builder.Services.AddControllers();
+builder.Services.AddHealthChecks();
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddMicrosoftIdentityWebApi(azureAd);
+builder.Services.Configure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
+{
+    options.MapInboundClaims = false;
+    options.TokenValidationParameters.RoleClaimType = "roles";
+    options.TokenValidationParameters.NameClaimType = "name";
+});
+builder.Services.AddSingleton<IAuthorizationHandler, ApiScopeAuthorizationHandler>();
+
+var requiredScope = azureAd["ApiScope"] ?? "access_as_user";
+builder.Services.AddAuthorization(options =>
+{
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .RequireRole(AuthorizationPolicies.ControllerRole)
+        .AddRequirements(new ApiScopeRequirement(requiredScope))
+        .Build();
+    options.AddPolicy(AuthorizationPolicies.Controller, policy =>
+        policy.RequireAuthenticatedUser()
+            .RequireRole(AuthorizationPolicies.ControllerRole)
+            .AddRequirements(new ApiScopeRequirement(requiredScope)));
+    options.AddPolicy(AuthorizationPolicies.Administrator, policy =>
+        policy.RequireAuthenticatedUser()
+            .RequireRole(AuthorizationPolicies.AdministratorRole)
+            .AddRequirements(new ApiScopeRequirement(requiredScope)));
+});
 
 var app = builder.Build();
 
 app.UseHttpsRedirection();
+
 app.UseDefaultFiles();
 app.UseStaticFiles();
+
+app.UseAuthentication();
 app.UseAuthorization();
+
 app.MapControllers();
-app.MapFallbackToFile("index.html");
+app.MapHealthChecks("/health").AllowAnonymous();
+app.MapFallbackToFile("index.html").AllowAnonymous();
 
 app.Run();
+
+public partial class Program;

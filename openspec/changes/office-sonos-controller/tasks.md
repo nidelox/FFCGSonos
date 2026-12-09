@@ -1,3 +1,5 @@
+# Tasks
+
 ## 1. Application foundations
 
 - [x] 1.1 Scaffold the ASP.NET Core API, React app and their test projects; verify both applications build and the test runners execute.
@@ -6,7 +8,7 @@
 
 ## 2. Office access
 
-- [ ] 2.1 Configure Entra token validation, the API scope and separate controller and administrator role policies; verify missing, invalid, wrong-audience and insufficient-role tokens are rejected by API tests.
+- [x] 2.1 Configure Entra token validation, the API scope and separate controller and administrator role policies; verify missing, invalid, wrong-audience and insufficient-role tokens are rejected by API tests.
 - [ ] 2.2 Add React sign-in, API token acquisition and access-denied handling; verify signed-out, authorized and denied UI states with frontend tests.
 - [ ] 2.3 Document Entra app registrations, delegated scope, role assignments and consent; verify the documented settings correspond to the API authorization tests.
 

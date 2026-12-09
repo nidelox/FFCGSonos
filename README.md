@@ -11,6 +11,9 @@ In PowerShell, from the repository root:
 ```powershell
 dotnet dev-certs https --trust
 dotnet user-secrets init --project src\OfficeSonos.Api
+$env:AzureAd__TenantId = "<tenant-id>"
+$env:AzureAd__ClientId = "<api-app-client-id>"
+$env:AzureAd__Audience = "api://<api-app-client-id>"
 dotnet run --project src\OfficeSonos.Api --launch-profile https
 ```
 
@@ -18,6 +21,8 @@ The API listens at `https://localhost:7098` (and `http://localhost:5264`). The
 development certificate is trusted by local browsers and tools. Add local-only
 credentials with `dotnet user-secrets set "Sonos:ClientSecret" "<secret>"
 --project src\OfficeSonos.Api`; do not put credentials in checked-in settings.
+The checked-in Entra IDs are non-secret development placeholders. Replace them
+with your tenant ID, API client ID and audience for sign-in to work.
 
 ### Start the React app
 
@@ -52,9 +57,13 @@ From the repository root:
 
 ```powershell
 docker build -t office-sonos-controller:local .
-docker run --rm -p 8080:8080 office-sonos-controller:local
+docker run --rm -p 8080:8080 `
+  -e AzureAd__TenantId="<tenant-id>" `
+  -e AzureAd__ClientId="<api-app-client-id>" `
+  -e AzureAd__Audience="api://<api-app-client-id>" `
+  office-sonos-controller:local
 ```
 
-The container serves the React application at `http://localhost:8080` and the
-API at `http://localhost:8080/weatherforecast`. In Azure, terminate HTTPS at
-the Container Apps ingress and expose only the HTTPS ingress publicly.
+The container serves the React application at `http://localhost:8080` and API
+health at `http://localhost:8080/health`. In Azure, terminate HTTPS at the
+Container Apps ingress and expose only the HTTPS ingress publicly.
