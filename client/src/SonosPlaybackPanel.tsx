@@ -34,6 +34,9 @@ type SonosPlaybackPanelProps = {
   getApiAccessToken: () => Promise<string>
 }
 
+const playbackPollIntervalMs = 15_000
+const maximumPlaybackBackoffMs = 120_000
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -137,16 +140,29 @@ function parsePlayback(value: unknown): SonosPlayback {
 class PlaybackRequestError extends Error {
   readonly stateMayBeStale: boolean
   readonly groups: SonosGroup[] | null
+  readonly retryAfterMs: number | null
 
   constructor(
     message: string,
     stateMayBeStale: boolean,
     groups: SonosGroup[] | null,
+    retryAfterMs: number | null,
   ) {
     super(message)
     this.stateMayBeStale = stateMayBeStale
     this.groups = groups
+    this.retryAfterMs = retryAfterMs
   }
+}
+
+function parseRetryAfter(value: string | null): number | null {
+  if (!value) return null
+
+  const seconds = Number(value)
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000
+
+  const retryAt = Date.parse(value)
+  return Number.isNaN(retryAt) ? null : Math.max(0, retryAt - Date.now())
 }
 
 async function apiRequest(
@@ -188,7 +204,12 @@ async function apiRequest(
     ? parseGroups(problem.groups)
     : null
   const stateMayBeStale = isRecord(problem) && problem.stateMayBeStale === true
-  throw new PlaybackRequestError(title, stateMayBeStale, groups)
+  throw new PlaybackRequestError(
+    title,
+    stateMayBeStale,
+    groups,
+    parseRetryAfter(response.headers.get('Retry-After')),
+  )
 }
 
 function isAbortError(error: unknown): boolean {
@@ -207,6 +228,17 @@ export default function SonosPlaybackPanel({ getApiAccessToken }: SonosPlaybackP
   const [notice, setNotice] = useState('')
   const groupsRef = useRef<SonosGroup[]>([])
   const selectedGroupRef = useRef('')
+  const playbackRequestVersion = useRef(0)
+  const isBusyRef = useRef(false)
+  const [isPageVisible, setIsPageVisible] = useState(
+    () => typeof document === 'undefined' || document.visibilityState !== 'hidden',
+  )
+
+  useEffect(() => {
+    const updateVisibility = () => setIsPageVisible(document.visibilityState !== 'hidden')
+    document.addEventListener('visibilitychange', updateVisibility)
+    return () => document.removeEventListener('visibilitychange', updateVisibility)
+  }, [])
 
   const refreshGroups = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -259,6 +291,7 @@ export default function SonosPlaybackPanel({ getApiAccessToken }: SonosPlaybackP
   const handlePlaybackError = useCallback((error: unknown, fallback: string) => {
     console.error('Sonos playback could not be completed.', error)
     if (error instanceof PlaybackRequestError && error.groups) {
+      playbackRequestVersion.current++
       setGroups(error.groups)
       groupsRef.current = error.groups
       selectedGroupRef.current = ''
@@ -276,27 +309,65 @@ export default function SonosPlaybackPanel({ getApiAccessToken }: SonosPlaybackP
   }, [])
 
   useEffect(() => {
-    if (!selectedGroupId) {
-      return
-    }
+    if (!selectedGroupId || !isPageVisible) return
 
     const controller = new AbortController()
-    const loadPlayback = async () => {
+    let active = true
+    let failureCount = 0
+    let timeout: number | undefined
+
+    const pollPlayback = async () => {
+      if (isBusyRef.current) {
+        timeout = window.setTimeout(() => void pollPlayback(), playbackPollIntervalMs)
+        return
+      }
+
+      const requestVersion = ++playbackRequestVersion.current
+      let retryAfterMs: number | null = null
       try {
         const currentPlayback = await fetchPlayback(selectedGroupId, controller.signal)
-        if (controller.signal.aborted) return
-        setPlayback(currentPlayback)
-        setVolumeInput(currentPlayback.volume)
-        setIsStale(false)
+        if (
+          active
+          && !controller.signal.aborted
+          && requestVersion === playbackRequestVersion.current
+        ) {
+          setPlayback(currentPlayback)
+          setVolumeInput(currentPlayback.volume)
+          setErrorMessage('')
+          setNotice('')
+          setIsStale(false)
+          failureCount = 0
+        }
       } catch (error) {
-        if (controller.signal.aborted || isAbortError(error)) return
-        handlePlaybackError(error, 'Playback information could not be loaded.')
+        if (!active || controller.signal.aborted || isAbortError(error)) return
+        if (requestVersion === playbackRequestVersion.current) {
+          handlePlaybackError(error, 'Playback information could not be loaded.')
+          failureCount++
+          retryAfterMs = error instanceof PlaybackRequestError ? error.retryAfterMs : null
+        }
+      }
+
+      if (active && !controller.signal.aborted) {
+        const backoffMs = failureCount === 0
+          ? playbackPollIntervalMs
+          : Math.min(
+            playbackPollIntervalMs * (2 ** failureCount),
+            maximumPlaybackBackoffMs,
+          )
+        timeout = window.setTimeout(
+          () => void pollPlayback(),
+          Math.max(backoffMs, retryAfterMs ?? 0),
+        )
       }
     }
 
-    void loadPlayback()
-    return () => controller.abort()
-  }, [fetchPlayback, handlePlaybackError, selectedGroupId])
+    void pollPlayback()
+    return () => {
+      active = false
+      controller.abort()
+      if (timeout !== undefined) window.clearTimeout(timeout)
+    }
+  }, [fetchPlayback, handlePlaybackError, isPageVisible, selectedGroupId])
 
   const runPlaybackAction = async (
     action: () => Promise<void>,
@@ -304,12 +375,15 @@ export default function SonosPlaybackPanel({ getApiAccessToken }: SonosPlaybackP
   ) => {
     if (!selectedGroupId) return
     setIsBusy(true)
+    isBusyRef.current = true
     setErrorMessage('')
     setNotice('')
     const groupId = selectedGroupId
+    const requestVersion = ++playbackRequestVersion.current
     try {
       await action()
       const latestPlayback = await fetchPlayback(groupId)
+      if (requestVersion !== playbackRequestVersion.current) return
       setPlayback(latestPlayback)
       setVolumeInput(latestPlayback.volume)
       setIsStale(false)
@@ -317,6 +391,7 @@ export default function SonosPlaybackPanel({ getApiAccessToken }: SonosPlaybackP
     } catch (error) {
       handlePlaybackError(error, 'The command could not be confirmed. Playback information may be stale.')
     } finally {
+      isBusyRef.current = false
       setIsBusy(false)
     }
   }
@@ -349,6 +424,7 @@ export default function SonosPlaybackPanel({ getApiAccessToken }: SonosPlaybackP
     }, playback?.muted ? 'Sound unmuted.' : 'Sound muted.')
 
   const selectGroup = (groupId: string) => {
+    playbackRequestVersion.current++
     selectedGroupRef.current = groupId
     setSelectedGroupId(groupId)
     setPlayback(null)

@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SonosPlaybackPanel from './SonosPlaybackPanel'
 
 const jsonResponse = (body: unknown, status = 200) =>
@@ -40,6 +40,11 @@ describe('SonosPlaybackPanel', () => {
     vi.clearAllMocks()
     getApiAccessToken.mockResolvedValue('test-access-token')
     vi.stubGlobal('fetch', vi.fn())
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
   })
 
   it('loads the selected group playback and displays available metadata', async () => {
@@ -172,5 +177,94 @@ describe('SonosPlaybackPanel', () => {
       String(input) === '/api/sonos/groups/group-one/mute')
     expect(JSON.parse(String(volumeRequest?.[1]?.body))).toEqual({ volume: 64 })
     expect(JSON.parse(String(muteRequest?.[1]?.body))).toEqual({ muted: true })
+  })
+
+  it('updates playback when another controller changes it', async () => {
+    vi.useFakeTimers()
+    let playbackState = 'PLAYBACK_STATE_PLAYING'
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input) === '/api/sonos/groups') return jsonResponse(groups)
+      if (String(input) === '/api/sonos/groups/group-one/playback') {
+        return jsonResponse({ ...playback, playbackState })
+      }
+      throw new Error(`Unexpected request: ${String(input)}`)
+    })
+
+    render(<SonosPlaybackPanel getApiAccessToken={getApiAccessToken} />)
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    fireEvent.change(screen.getByLabelText('Speaker group'), {
+      target: { value: 'group-one' },
+    })
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(screen.getByText('Playback state: PLAYBACK_STATE_PLAYING')).toBeInTheDocument()
+
+    playbackState = 'PLAYBACK_STATE_PAUSED'
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000)
+    })
+
+    expect(screen.getByText('Playback state: PLAYBACK_STATE_PAUSED')).toBeInTheDocument()
+  })
+
+  it('backs off after failed refreshes and marks the last playback stale', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    let playbackRequests = 0
+    let playbackState = 'PLAYBACK_STATE_PLAYING'
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input) === '/api/sonos/groups') return jsonResponse(groups)
+      if (String(input) === '/api/sonos/groups/group-one/playback') {
+        playbackRequests++
+        if (playbackRequests === 2) {
+          return jsonResponse({ title: 'Sonos is temporarily unavailable.', stateMayBeStale: true }, 502)
+        }
+
+        return jsonResponse({ ...playback, playbackState })
+      }
+      throw new Error(`Unexpected request: ${String(input)}`)
+    })
+
+    render(<SonosPlaybackPanel getApiAccessToken={getApiAccessToken} />)
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    fireEvent.change(screen.getByLabelText('Speaker group'), {
+      target: { value: 'group-one' },
+    })
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000)
+    })
+    expect(screen.getByText('Playback information may be out of date.')).toBeInTheDocument()
+    expect(screen.getByText('Test track')).toBeInTheDocument()
+    expect(playbackRequests).toBe(2)
+
+    playbackState = 'PLAYBACK_STATE_PAUSED'
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(29_999)
+    })
+    expect(playbackRequests).toBe(2)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+
+    expect(playbackRequests).toBe(3)
+    expect(screen.getByText('Playback state: PLAYBACK_STATE_PAUSED')).toBeInTheDocument()
+    expect(screen.queryByText('Playback information may be out of date.')).not.toBeInTheDocument()
   })
 })

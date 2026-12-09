@@ -50,7 +50,7 @@ Use a renewable blob lease to serialize connection replacement and token refresh
 
 Discover groups and players from the selected household and control the chosen group with the Sonos cloud API. Treat group IDs as ephemeral; refresh the list on group-not-found or gone responses and require a new selection if necessary. Query playback metadata and group volume for the selected group; do not infer success from a command request alone.
 
-For the first version, poll while the page is active and refresh after commands. Back off on errors and rate limits, and make stale data and failures visible. This avoids requiring a second public webhook endpoint, subscription renewal and event signature validation in the initial release. Sonos event subscriptions remain a future option if polling is insufficient.
+For the first version, fetch immediately when a group is selected or the page becomes visible, then poll every 15 seconds while the page is visible. Refresh after commands, back off from 30 to 120 seconds after consecutive failures, and honor a longer Sonos `Retry-After` value. Keep the last known playback visible but mark it stale when a refresh fails. This avoids requiring a second public webhook endpoint, subscription renewal and event signature validation in the initial release. Sonos event subscriptions remain a future option if polling is insufficient.
 
 ## Risks / Trade-offs
 
@@ -70,7 +70,6 @@ This is a new application. Separately provision Container Apps, Blob Storage, Ke
 ## Open Questions
 
 - Which Azure region, resource sizing and networking configuration will be used?
-- What polling interval is appropriate for Sonos quotas and the desired responsiveness?
 
 ## References
 
