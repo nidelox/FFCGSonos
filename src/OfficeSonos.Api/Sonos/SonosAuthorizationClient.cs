@@ -10,6 +10,9 @@ public interface ISonosAuthorizationClient
 {
     string CreateAuthorizationUri(string state);
     Task<SonosTokenSet> ExchangeAuthorizationCodeAsync(string code, CancellationToken cancellationToken);
+    Task<SonosTokenSet> RefreshAccessTokenAsync(
+        SonosTokenSet currentTokens,
+        CancellationToken cancellationToken);
 }
 
 public sealed record SonosTokenSet(
@@ -19,6 +22,8 @@ public sealed record SonosTokenSet(
     string Scope);
 
 public sealed class SonosAuthorizationNotConfiguredException(string message) : Exception(message);
+
+public sealed class SonosAuthorizationRevokedException(string message) : Exception(message);
 
 public sealed class SonosAuthorizationClient(
     HttpClient httpClient,
@@ -85,6 +90,64 @@ public sealed class SonosAuthorizationClient(
             tokenResponse.Scope ?? "playback-control-all");
     }
 
+    public async Task<SonosTokenSet> RefreshAccessTokenAsync(
+        SonosTokenSet currentTokens,
+        CancellationToken cancellationToken)
+    {
+        var clientId = RequiredSetting("Sonos:ClientId");
+        var clientSecret = await clientSecretProvider.GetSecretAsync(cancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Post, TokenEndpoint)
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "refresh_token",
+                ["refresh_token"] = currentTokens.RefreshToken,
+            }),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue(
+            "Basic",
+            Convert.ToBase64String(Encoding.UTF8.GetBytes($"{clientId}:{clientSecret}")));
+
+        using var response = await httpClient.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            if (response.StatusCode is System.Net.HttpStatusCode.BadRequest
+                or System.Net.HttpStatusCode.Unauthorized)
+            {
+                var error = await response.Content.ReadFromJsonAsync<TokenError>(
+                    cancellationToken: cancellationToken);
+                if (string.Equals(error?.Error, "invalid_grant", StringComparison.Ordinal))
+                {
+                    throw new SonosAuthorizationRevokedException(
+                        "Sonos rejected the refresh token. Administrator reauthorization is required.");
+                }
+            }
+
+            throw new HttpRequestException(
+                "Sonos token refresh failed.",
+                inner: null,
+                response.StatusCode);
+        }
+
+        var tokenResponse = await response.Content.ReadFromJsonAsync<TokenResponse>(
+            cancellationToken: cancellationToken);
+        if (tokenResponse is null
+            || string.IsNullOrWhiteSpace(tokenResponse.AccessToken)
+            || tokenResponse.ExpiresIn <= 0
+            || !string.Equals(tokenResponse.TokenType, "Bearer", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("Sonos returned an invalid refreshed token response.");
+        }
+
+        return new SonosTokenSet(
+            tokenResponse.AccessToken,
+            string.IsNullOrWhiteSpace(tokenResponse.RefreshToken)
+                ? currentTokens.RefreshToken
+                : tokenResponse.RefreshToken,
+            DateTimeOffset.UtcNow.AddSeconds(tokenResponse.ExpiresIn),
+            tokenResponse.Scope ?? currentTokens.Scope);
+    }
+
     private string RequiredSetting(string key) =>
         !string.IsNullOrWhiteSpace(configuration[key])
             ? configuration[key]!
@@ -109,4 +172,6 @@ public sealed class SonosAuthorizationClient(
         [property: JsonPropertyName("expires_in")] int ExpiresIn,
         [property: JsonPropertyName("scope")] string? Scope,
         [property: JsonPropertyName("token_type")] string? TokenType);
+
+    private sealed record TokenError([property: JsonPropertyName("error")] string? Error);
 }

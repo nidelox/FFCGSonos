@@ -175,6 +175,96 @@ public sealed class SonosAuthorizationTests
         Assert.True(tokenSet.AccessTokenExpiresAt > DateTimeOffset.UtcNow);
     }
 
+    [Fact]
+    public async Task SonosAuthorizationClientRefreshesTokenAndKeepsRefreshTokenWhenNotRotated()
+    {
+        string? capturedAuthorization = null;
+        string? capturedBody = null;
+        var handler = new CallbackHttpMessageHandler(async (request, cancellationToken) =>
+        {
+            capturedAuthorization = request.Headers.Authorization?.Parameter;
+            capturedBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"access_token":"refreshed-access","expires_in":3600,"token_type":"Bearer"}"""),
+            };
+        });
+        var configuration = CreateSonosClientConfiguration();
+        using var httpClient = new HttpClient(handler);
+        var client = new SonosAuthorizationClient(
+            httpClient,
+            configuration,
+            new ConfigurationSonosClientSecretProvider(configuration));
+
+        var tokenSet = await client.RefreshAccessTokenAsync(
+            new SonosTokenSet(
+                "expired-access-token",
+                "existing-refresh-token",
+                DateTimeOffset.UtcNow.AddSeconds(-1),
+                "custom-scope"),
+            CancellationToken.None);
+
+        Assert.Equal(
+            Convert.ToBase64String(Encoding.UTF8.GetBytes("integration-id:integration-secret")),
+            capturedAuthorization);
+        var form = QueryHelpers.ParseQuery($"?{capturedBody}");
+        Assert.Equal("refresh_token", form["grant_type"]);
+        Assert.Equal("existing-refresh-token", form["refresh_token"]);
+        Assert.Equal("refreshed-access", tokenSet.AccessToken);
+        Assert.Equal("existing-refresh-token", tokenSet.RefreshToken);
+        Assert.Equal("custom-scope", tokenSet.Scope);
+    }
+
+    [Fact]
+    public async Task SonosAuthorizationClientReportsRevokedRefreshToken()
+    {
+        var handler = new CallbackHttpMessageHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = new StringContent("""{"error":"invalid_grant"}"""),
+            }));
+        var configuration = CreateSonosClientConfiguration();
+        using var httpClient = new HttpClient(handler);
+        var client = new SonosAuthorizationClient(
+            httpClient,
+            configuration,
+            new ConfigurationSonosClientSecretProvider(configuration));
+
+        await Assert.ThrowsAsync<SonosAuthorizationRevokedException>(() =>
+            client.RefreshAccessTokenAsync(
+                new SonosTokenSet(
+                    "expired",
+                    "revoked-refresh-token",
+                    DateTimeOffset.UtcNow.AddSeconds(-1),
+                    "playback-control-all"),
+                CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task SonosAuthorizationClientPreservesTransientRefreshErrors()
+    {
+        var handler = new CallbackHttpMessageHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        var configuration = CreateSonosClientConfiguration();
+        using var httpClient = new HttpClient(handler);
+        var client = new SonosAuthorizationClient(
+            httpClient,
+            configuration,
+            new ConfigurationSonosClientSecretProvider(configuration));
+
+        var exception = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            client.RefreshAccessTokenAsync(
+                new SonosTokenSet(
+                    "expired",
+                    "refresh-token",
+                    DateTimeOffset.UtcNow.AddSeconds(-1),
+                    "playback-control-all"),
+                CancellationToken.None));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, exception.StatusCode);
+    }
+
     private static EntraApiFactory CreateFactory(
         InMemoryAuthorizationStateStore stateStore,
         FakeSonosAuthorizationClient sonosClient,
@@ -255,6 +345,16 @@ public sealed class SonosAuthorizationTests
         return QueryHelpers.ParseQuery(query)["sonosAuthorization"].ToString();
     }
 
+    private static IConfiguration CreateSonosClientConfiguration() =>
+        new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Sonos:ClientId"] = "integration-id",
+                ["Sonos:ClientSecret"] = "integration-secret",
+                ["Sonos:RedirectUri"] = "https://office.example.com/api/sonos/callback",
+            })
+            .Build();
+
     private sealed class InMemoryAuthorizationStateStore : ISonosAuthorizationStateStore
     {
         private readonly ConcurrentDictionary<string, Transaction> _transactions = new();
@@ -326,6 +426,11 @@ public sealed class SonosAuthorizationTests
                 DateTimeOffset.UtcNow.AddHours(1),
                 "playback-control-all"));
         }
+
+        public Task<SonosTokenSet> RefreshAccessTokenAsync(
+            SonosTokenSet currentTokens,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException("Token refresh is not used by this test client.");
     }
 
     private sealed class TestTimeProvider(DateTimeOffset now) : TimeProvider

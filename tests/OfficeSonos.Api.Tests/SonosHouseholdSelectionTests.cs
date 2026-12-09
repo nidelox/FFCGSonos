@@ -318,6 +318,11 @@ public sealed class SonosHouseholdSelectionTests
                 "new-refresh-token",
                 DateTimeOffset.UtcNow.AddHours(1),
                 "playback-control-all"));
+
+        public Task<SonosTokenSet> RefreshAccessTokenAsync(
+            SonosTokenSet currentTokens,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException("Token refresh is not used by this test client.");
     }
 
     private sealed class InMemoryAuthorizationStateStore : ISonosAuthorizationStateStore

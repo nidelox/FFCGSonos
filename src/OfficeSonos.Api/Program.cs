@@ -34,6 +34,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHttpClient<ISonosAuthorizationClient, SonosAuthorizationClient>();
 builder.Services.AddHttpClient<ISonosHouseholdClient, SonosHouseholdClient>();
 builder.Services.AddSingleton<IStagedSonosAuthorizationStore, InMemoryStagedSonosAuthorizationStore>();
+builder.Services.AddSingleton<ISonosConnectionManager, SonosConnectionManager>();
 
 var requiredScope = azureAd["ApiScope"] ?? "access_as_user";
 builder.Services.AddAuthorization(options =>
