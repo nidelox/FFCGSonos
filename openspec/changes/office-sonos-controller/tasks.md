@@ -31,5 +31,5 @@
 ## 5. End-to-end verification
 
 - [x] 5.1 Exercise administrator connection, employee sign-in, group selection and playback controls against mocked external services; verify unauthorized users and expired Sonos authorization cannot perform protected operations.
-- [ ] 5.2 Run the frontend and backend builds and relevant test suites; record any external Entra or Sonos setup required for a live office smoke test.
+- [x] 5.2 Run the frontend and backend builds and relevant test suites; record any external Entra or Sonos setup required for a live office smoke test.
 - [ ] 5.3 Document Container Apps ingress, scale-to-zero, one replica per revision, Azure storage, Key Vault and managed-identity prerequisites; verify the documented configuration against the container and application configuration.

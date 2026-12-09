@@ -193,6 +193,28 @@ Key Vault key versions needed to decrypt existing data. Employees need the
 `Sonos.Controller` role to use playback; administrators need `Sonos.Administrator`
 to manage the shared account, and the roles are independent.
 
+## Live office smoke test prerequisites
+
+A live test requires an Entra tenant with the API and SPA registrations configured
+as described above, the delegated `access_as_user` permission consented, and
+test accounts assigned the required app roles. The administrator account needs
+`Sonos.Administrator`; the employee account needs `Sonos.Controller`. Assign both
+roles if one account will exercise both flows.
+
+The Sonos developer integration must have a client ID and secret, and its
+registered redirect URI must exactly match the publicly reachable HTTPS
+`/api/sonos/callback` URL. The shared Sonos account must be able to authorize
+access to the office household. Configure the Sonos credentials and persistent
+authorization/connection storage in the running environment before testing;
+see the setup sections above.
+
+After setup, sign in as the administrator, connect the shared account, and select
+the office household if prompted. Then sign in as a controller, confirm the
+office groups and playback state are visible, and verify supported controls on
+an appropriate test group. Confirm a user without either role is denied and
+that a revoked Sonos authorization is reported as requiring administrator
+reconnection.
+
 ## Build and run the container
 
 From the repository root:
