@@ -215,6 +215,32 @@ an appropriate test group. Confirm a user without either role is denied and
 that a revoked Sonos authorization is reported as requiring administrator
 reconnection.
 
+## Azure Container Apps prerequisites
+
+Configure external ingress on container port `8080`, terminate HTTPS at the
+ingress, and disable insecure HTTP. The image listens on HTTP port `8080`; the
+API enables HTTPS redirection only in Development, so production relies on the
+ingress to enforce HTTPS rather than redirecting behind TLS termination. Route
+the SPA and `/api` requests to the same app origin. Register that HTTPS origin as
+the SPA redirect URI and the full
+`https://<application-host>/api/sonos/callback` URL with the Sonos integration.
+
+Use single-revision mode, set the minimum replica count to `0` and the maximum
+to `1` per revision. Scale-to-zero can add cold-start delay. During a revision
+update, old and new revisions may overlap briefly, so keep the shared connection,
+OAuth state and Data Protection keys in the durable storage described above;
+do not rely on container-local files.
+
+Enable the system-assigned managed identity. Configure the `AzureAd` tenant ID,
+API client ID and audience; `Sonos:ClientId` and the HTTPS `Sonos:RedirectUri`;
+and the Blob Storage, Data Protection and Key Vault settings from the connection
+setup section. Set these as Container Apps environment values (use `__` in place
+of `:` in environment variable names). Keep the Sonos client secret in Key Vault;
+do not set `Sonos:ClientSecret` in the container. Grant the identity the Blob
+Storage and Key Vault roles listed above. Pre-create the container that holds
+`DataProtection:KeyBlobUri`; the API creates its authorization-state and
+connection containers when needed.
+
 ## Build and run the container
 
 From the repository root:

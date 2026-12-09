@@ -1,6 +1,13 @@
 using System.Net;
 using System.Net.Http.Headers;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.HttpsPolicy;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using OfficeSonos.Api.Hosting;
 
 namespace OfficeSonos.Api.Tests;
 
@@ -30,6 +37,38 @@ public sealed class ApiAuthorizationTests : IClassFixture<EntraApiFactory>
         var response = await _client.GetAsync("/health");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("Production", HttpStatusCode.OK)]
+    [InlineData("Development", HttpStatusCode.TemporaryRedirect)]
+    public async Task HttpsRedirectionIsOnlyEnabledInDevelopment(
+        string environmentName,
+        HttpStatusCode expectedStatus)
+    {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            EnvironmentName = environmentName,
+        });
+        builder.WebHost.UseTestServer();
+        builder.Services.Configure<HttpsRedirectionOptions>(options => options.HttpsPort = 443);
+        await using var app = builder.Build();
+        app.UseHttpsRedirectionInDevelopment();
+        app.MapGet("/health", () => Results.Ok());
+        await app.StartAsync();
+        using var client = app.GetTestClient();
+
+        var response = await client.GetAsync("/health");
+
+        Assert.Equal(expectedStatus, response.StatusCode);
+        if (environmentName == Environments.Production)
+        {
+            Assert.Null(response.Headers.Location);
+        }
+        else
+        {
+            Assert.Equal("https", response.Headers.Location?.Scheme);
+        }
     }
 
     [Fact]

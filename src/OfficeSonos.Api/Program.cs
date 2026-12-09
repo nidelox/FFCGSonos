@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Identity.Web;
 using OfficeSonos.Api.Authorization;
+using OfficeSonos.Api.Hosting;
 using OfficeSonos.Api.Sonos;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -63,7 +64,7 @@ builder.Services.AddAuthorization(options =>
 
 var app = builder.Build();
 
-app.UseHttpsRedirection();
+app.UseHttpsRedirectionInDevelopment();
 
 app.UseDefaultFiles();
 app.UseStaticFiles();

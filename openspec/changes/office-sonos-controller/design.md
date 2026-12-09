@@ -28,7 +28,7 @@ The API makes Sonos requests using its own shared Sonos bearer token. Sonos cred
 
 ### Azure hosting
 
-Target Azure Container Apps with external HTTPS ingress and single-revision mode. Configure a maximum of one replica per revision and initially allow scale-to-zero; cold-start delays and downtime are acceptable trade-offs. Use the HTTPS application URL for the public Sonos OAuth redirect. Build one container image containing the API and frontend assets. Azure App Service for Containers is a viable web-focused alternative, but Container Apps provides a managed container host and scale-to-zero without managing a Kubernetes cluster.
+Target Azure Container Apps with external HTTPS ingress and single-revision mode. Configure ingress to enforce HTTPS and forward traffic to the container's HTTP port 8080. The API enables HTTPS redirection only in Development; production relies on the ingress TLS boundary rather than interpreting forwarded scheme headers or redirecting behind TLS termination. Configure a maximum of one replica per revision and initially allow scale-to-zero; cold-start delays and downtime are acceptable trade-offs. Use the HTTPS application URL for the public Sonos OAuth redirect. Build one container image containing the API and frontend assets. Azure App Service for Containers is a viable web-focused alternative, but Container Apps provides a managed container host and scale-to-zero without managing a Kubernetes cluster.
 
 Single-revision mode can briefly run old and new revisions at the same time during an update, despite the per-revision replica limit. Application state and credential updates must therefore remain safe during overlap and restarts. Multiple replicas for availability or throughput are not a goal.
 
