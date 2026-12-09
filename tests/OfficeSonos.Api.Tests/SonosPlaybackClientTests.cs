@@ -115,13 +115,18 @@ public sealed class SonosPlaybackClientTests
     public async Task SonosFailuresAreReturnedAsTypedErrors()
     {
         using var httpClient = new HttpClient(new CallbackHttpMessageHandler((_, _) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests))));
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(30));
+            return Task.FromResult(response);
+        }));
         var client = new SonosPlaybackClient(httpClient);
 
         var exception = await Assert.ThrowsAsync<SonosControlApiException>(() =>
             client.GetGroupsAsync("token", "office-household", CancellationToken.None));
 
         Assert.Equal(HttpStatusCode.TooManyRequests, exception.StatusCode);
+        Assert.Equal(TimeSpan.FromSeconds(30), exception.RetryAfter!.Delta);
     }
 
     private static HttpResponseMessage JsonResponse(string content) =>

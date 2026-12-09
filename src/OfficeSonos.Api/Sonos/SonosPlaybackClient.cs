@@ -64,10 +64,12 @@ public interface ISonosPlaybackClient
 
 public sealed class SonosControlApiException(
     HttpStatusCode statusCode,
-    Exception? innerException = null)
+    Exception? innerException = null,
+    RetryConditionHeaderValue? retryAfter = null)
     : Exception($"Sonos Control API returned HTTP {(int)statusCode}.", innerException)
 {
     public HttpStatusCode StatusCode { get; } = statusCode;
+    public RetryConditionHeaderValue? RetryAfter { get; } = retryAfter;
 }
 
 public sealed class SonosPlaybackClient(HttpClient httpClient) : ISonosPlaybackClient
@@ -252,7 +254,9 @@ public sealed class SonosPlaybackClient(HttpClient httpClient) : ISonosPlaybackC
     {
         if (!response.IsSuccessStatusCode)
         {
-            throw new SonosControlApiException(response.StatusCode);
+            throw new SonosControlApiException(
+                response.StatusCode,
+                retryAfter: response.Headers.RetryAfter);
         }
     }
 

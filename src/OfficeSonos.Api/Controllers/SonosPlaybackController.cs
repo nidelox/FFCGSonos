@@ -153,15 +153,38 @@ public sealed class SonosPlaybackController(
                 cancellationToken);
             if (!groups.Any(group => string.Equals(group.Id, groupId, StringComparison.Ordinal)))
             {
-                return NotFound(new ProblemDetails
-                {
-                    Status = StatusCodes.Status404NotFound,
-                    Title = "The selected group is not part of the office Sonos household.",
-                });
+                return GroupUnavailable(groups);
             }
 
-            return await operation(connection, groupId);
+            try
+            {
+                return await operation(connection, groupId);
+            }
+            catch (SonosControlApiException exception) when (
+                exception.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+            {
+                logger.LogInformation(
+                    "Sonos group {GroupId} disappeared during playback operation; refreshing groups.",
+                    groupId);
+                var refreshedGroups = await playbackClient.GetGroupsAsync(
+                    connection.Tokens.AccessToken,
+                    connection.HouseholdId,
+                    cancellationToken);
+                return GroupUnavailable(refreshedGroups);
+            }
         }, cancellationToken);
+
+    private IActionResult GroupUnavailable(IReadOnlyList<SonosGroup> groups)
+    {
+        var problem = new ProblemDetails
+        {
+            Status = StatusCodes.Status404NotFound,
+            Title = "The selected Sonos group is no longer available.",
+            Detail = "The group list was refreshed. Select an available group to continue.",
+        };
+        problem.Extensions["groups"] = groups;
+        return NotFound(problem);
+    }
 
     private async Task<IActionResult> ExecuteWithConnectionAsync(
         Func<OfficeSonosConnection, Task<IActionResult>> operation,
@@ -186,35 +209,62 @@ public sealed class SonosPlaybackController(
                 statusCode: StatusCodes.Status503ServiceUnavailable,
                 title: "The office Sonos authorization requires administrator reconnection.");
         }
+        catch (SonosControlApiException exception) when (
+            exception.StatusCode == HttpStatusCode.TooManyRequests)
+        {
+            logger.LogWarning(
+                "Sonos Control API rate-limited the request. Retry after {RetryAfter}.",
+                exception.RetryAfter);
+            if (exception.RetryAfter is not null)
+            {
+                Response.Headers.RetryAfter = exception.RetryAfter.ToString();
+            }
+
+            return SonosFailure(
+                StatusCodes.Status429TooManyRequests,
+                "Sonos is rate-limiting requests.");
+        }
+        catch (SonosControlApiException exception) when (
+            exception.StatusCode is HttpStatusCode.BadRequest
+                or HttpStatusCode.Conflict
+                or HttpStatusCode.UnprocessableEntity)
+        {
+            logger.LogInformation(
+                "Sonos Control API rejected the request with HTTP {StatusCode}.",
+                (int)exception.StatusCode);
+            return Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Sonos rejected the request for the current playback source.");
+        }
         catch (SonosControlApiException exception)
         {
             logger.LogWarning(
                 "Sonos Control API returned HTTP {StatusCode}.",
                 (int)exception.StatusCode);
-            return Problem(
-                statusCode: StatusCodes.Status502BadGateway,
-                title: "Sonos did not complete the request.");
+            return SonosFailure(
+                StatusCodes.Status502BadGateway,
+                "Sonos did not complete the request.");
         }
         catch (HttpRequestException exception)
         {
             logger.LogWarning(exception, "The Sonos Control API request failed.");
-            return Problem(
-                statusCode: StatusCodes.Status502BadGateway,
-                title: "Sonos did not complete the request.");
+            return SonosFailure(
+                StatusCodes.Status502BadGateway,
+                "Sonos did not complete the request.");
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(exception, "The Sonos Control API request timed out.");
-            return Problem(
-                statusCode: StatusCodes.Status502BadGateway,
-                title: "Sonos did not respond before the request timed out.");
+            return SonosFailure(
+                StatusCodes.Status502BadGateway,
+                "Sonos did not respond before the request timed out.");
         }
         catch (InvalidDataException exception)
         {
             logger.LogError(exception, "Sonos returned invalid playback data.");
-            return Problem(
-                statusCode: StatusCodes.Status502BadGateway,
-                title: "Sonos returned an invalid response.");
+            return SonosFailure(
+                StatusCodes.Status502BadGateway,
+                "Sonos returned an invalid response.");
         }
         catch (RequestFailedException exception)
         {
@@ -237,6 +287,17 @@ public sealed class SonosPlaybackController(
                 statusCode: StatusCodes.Status503ServiceUnavailable,
                 title: "The office Sonos connection changed during the request.");
         }
+    }
+
+    private ObjectResult SonosFailure(int statusCode, string title)
+    {
+        var problem = new ProblemDetails
+        {
+            Status = statusCode,
+            Title = title,
+        };
+        problem.Extensions["stateMayBeStale"] = true;
+        return StatusCode(statusCode, problem);
     }
 }
 

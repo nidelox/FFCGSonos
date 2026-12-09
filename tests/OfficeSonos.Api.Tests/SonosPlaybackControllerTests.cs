@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -90,7 +91,46 @@ public sealed class SonosPlaybackControllerTests
     }
 
     [Fact]
-    public async Task NonOfficeGroupsUnsupportedCommandsAndSonosFailuresReturnErrors()
+    public async Task VanishedGroupRefreshesTheGroupListAndRequiresReselection()
+    {
+        var playbackClient = new FakeSonosPlaybackClient
+        {
+            PlaybackFailure = new SonosControlApiException(HttpStatusCode.NotFound),
+        };
+        using var factory = CreateFactory(playbackClient);
+        using var client = CreateClient(factory, "Sonos.Controller");
+
+        var response = await client.GetAsync("/api/sonos/groups/group-one/playback");
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(2, playbackClient.GroupListRequests);
+        Assert.Equal(2, problem.GetProperty("groups").GetArrayLength());
+        Assert.Contains("no longer available", problem.GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task SonosRateLimitPreservesRetryAfterAndMarksStateStale()
+    {
+        var playbackClient = new FakeSonosPlaybackClient
+        {
+            Failure = new SonosControlApiException(
+                HttpStatusCode.TooManyRequests,
+                retryAfter: new RetryConditionHeaderValue(TimeSpan.FromSeconds(30))),
+        };
+        using var factory = CreateFactory(playbackClient);
+        using var client = CreateClient(factory, "Sonos.Controller");
+
+        var response = await client.GetAsync("/api/sonos/groups");
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Equal(TimeSpan.FromSeconds(30), response.Headers.RetryAfter!.Delta);
+        Assert.True(problem.GetProperty("stateMayBeStale").GetBoolean());
+    }
+
+    [Fact]
+    public async Task NonOfficeGroupsUnsupportedCommandsAndSonosOutagesReturnErrors()
     {
         var playbackClient = new FakeSonosPlaybackClient();
         using var factory = CreateFactory(playbackClient);
@@ -102,12 +142,19 @@ public sealed class SonosPlaybackControllerTests
         var unsupportedCommandResponse = await client.PostAsync(
             "/api/sonos/groups/group-one/commands/seek",
             content: null);
-        playbackClient.Failure = new SonosControlApiException(HttpStatusCode.TooManyRequests);
+        playbackClient.CommandFailure = new SonosControlApiException(HttpStatusCode.BadRequest);
+        var rejectedCommandResponse = await client.PostAsync(
+            "/api/sonos/groups/group-one/commands/skip-next",
+            content: null);
+        playbackClient.Failure = new HttpRequestException("Sonos is unavailable.");
         var sonosFailureResponse = await client.GetAsync("/api/sonos/groups");
+        var failureProblem = await sonosFailureResponse.Content.ReadFromJsonAsync<JsonElement>();
 
         Assert.Equal(HttpStatusCode.NotFound, unknownGroupResponse.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, unsupportedCommandResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, rejectedCommandResponse.StatusCode);
         Assert.Equal(HttpStatusCode.BadGateway, sonosFailureResponse.StatusCode);
+        Assert.True(failureProblem.GetProperty("stateMayBeStale").GetBoolean());
         Assert.DoesNotContain("play:not-in-office", playbackClient.Operations);
     }
 
@@ -153,6 +200,8 @@ public sealed class SonosPlaybackControllerTests
         public string? LastGroupId { get; private set; }
         public int GroupListRequests { get; private set; }
         public Exception? Failure { get; set; }
+        public Exception? PlaybackFailure { get; set; }
+        public Exception? CommandFailure { get; set; }
         public List<string> Operations { get; } = [];
 
         public Task<IReadOnlyList<SonosGroup>> GetGroupsAsync(
@@ -177,6 +226,11 @@ public sealed class SonosPlaybackControllerTests
             CancellationToken cancellationToken)
         {
             LastGroupId = groupId;
+            if (PlaybackFailure is not null)
+            {
+                return Task.FromException<SonosPlaybackData>(PlaybackFailure);
+            }
+
             return Task.FromResult(new SonosPlaybackData(
                 groupId,
                 "PLAYBACK_STATE_PLAYING",
@@ -225,6 +279,11 @@ public sealed class SonosPlaybackControllerTests
 
         private Task RecordOperationAsync(string operation, string groupId)
         {
+            if (CommandFailure is not null)
+            {
+                return Task.FromException(CommandFailure);
+            }
+
             Operations.Add($"{operation}:{groupId}");
             return Task.CompletedTask;
         }
