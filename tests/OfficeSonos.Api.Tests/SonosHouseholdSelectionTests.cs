@@ -166,6 +166,78 @@ public sealed class SonosHouseholdSelectionTests
     }
 
     [Fact]
+    public async Task AdministratorConnectionEnablesControllerPlaybackButRejectsUnauthorizedAndRevokedUsers()
+    {
+        var connectionStore = new InMemoryOfficeSonosConnectionStore();
+        var authorizationClient = new FakeSonosAuthorizationClient(revokeOnRefresh: true);
+        var playbackClient = new FakeSonosPlaybackClient();
+        using var factory = CreateFactory(
+            new FakeSonosHouseholdClient(["personal-household", "office-household"]),
+            connectionStore,
+            playbackClient,
+            authorizationClient);
+        using var administratorClient = CreateAdminClient(factory);
+        using var controllerClient = CreateRoleClient(factory, "Sonos.Controller");
+        using var unassignedClient = CreateRoleClient(factory, role: null);
+        var cookie = await CompleteAuthorizationAsync(administratorClient);
+
+        var householdDiscovery = await SendWithCookieAsync(
+            administratorClient,
+            HttpMethod.Get,
+            "/api/sonos/authorization/households",
+            cookie);
+        var householdSelection = await PostHouseholdSelectionAsync(
+            administratorClient,
+            cookie,
+            "office-household");
+        var groupsResponse = await controllerClient.GetAsync("/api/sonos/groups");
+        var groups = await groupsResponse.Content.ReadFromJsonAsync<SonosGroup[]>();
+        var playbackResponse = await controllerClient.GetAsync("/api/sonos/groups/group-one/playback");
+        var commandResponse = await controllerClient.PostAsync(
+            "/api/sonos/groups/group-one/commands/skip-next",
+            content: null);
+        var administratorPlaybackResponse = await administratorClient.GetAsync("/api/sonos/groups");
+        var unauthorizedPlaybackResponse = await unassignedClient.GetAsync("/api/sonos/groups");
+        var controllerAdministrationResponse = await controllerClient.PostAsync(
+            "/api/sonos/authorization/start",
+            content: null);
+
+        Assert.Equal(HttpStatusCode.OK, householdDiscovery.StatusCode);
+        Assert.Equal("selectionRequired", await ReadStatusAsync(householdDiscovery));
+        Assert.Equal(HttpStatusCode.OK, householdSelection.StatusCode);
+        Assert.Equal("office-household", (await connectionStore.GetCurrentAsync(CancellationToken.None))!.HouseholdId);
+        Assert.Equal(HttpStatusCode.OK, groupsResponse.StatusCode);
+        Assert.Equal("group-one", Assert.Single(groups!).Id);
+        Assert.Equal(HttpStatusCode.OK, playbackResponse.StatusCode);
+        Assert.Equal("office-household", playbackClient.LastHouseholdId);
+        Assert.Equal("group-one", playbackClient.LastGroupId);
+        Assert.Equal(HttpStatusCode.NoContent, commandResponse.StatusCode);
+        Assert.Contains("skip-next:group-one", playbackClient.Operations);
+        Assert.Equal(HttpStatusCode.Forbidden, administratorPlaybackResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, unauthorizedPlaybackResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, controllerAdministrationResponse.StatusCode);
+
+        var connected = (await connectionStore.GetCurrentAsync(CancellationToken.None))!;
+        await connectionStore.ReplaceAsync(
+            connected with
+            {
+                Tokens = connected.Tokens with
+                {
+                    AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+                },
+            },
+            CancellationToken.None);
+        var groupRequestCount = playbackClient.GroupListRequests;
+
+        var revokedAuthorizationResponse = await controllerClient.GetAsync("/api/sonos/groups");
+        var updatedConnection = await connectionStore.GetCurrentAsync(CancellationToken.None);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, revokedAuthorizationResponse.StatusCode);
+        Assert.True(updatedConnection!.RequiresReauthorization);
+        Assert.Equal(groupRequestCount, playbackClient.GroupListRequests);
+    }
+
+    [Fact]
     public async Task SonosHouseholdClientUsesAuthorizedHouseholdsEndpoint()
     {
         string? capturedAuthorization = null;
@@ -191,7 +263,9 @@ public sealed class SonosHouseholdSelectionTests
 
     private static EntraApiFactory CreateFactory(
         FakeSonosHouseholdClient householdClient,
-        InMemoryOfficeSonosConnectionStore connectionStore) =>
+        InMemoryOfficeSonosConnectionStore connectionStore,
+        ISonosPlaybackClient? playbackClient = null,
+        ISonosAuthorizationClient? authorizationClient = null) =>
         new()
         {
             ConfigureTestServices = services =>
@@ -199,22 +273,31 @@ public sealed class SonosHouseholdSelectionTests
                 services.RemoveAll<ISonosAuthorizationStateStore>();
                 services.AddSingleton<ISonosAuthorizationStateStore, InMemoryAuthorizationStateStore>();
                 services.RemoveAll<ISonosAuthorizationClient>();
-                services.AddSingleton<ISonosAuthorizationClient, FakeSonosAuthorizationClient>();
+                services.AddSingleton<ISonosAuthorizationClient>(
+                    authorizationClient ?? new FakeSonosAuthorizationClient());
                 services.RemoveAll<ISonosHouseholdClient>();
                 services.AddSingleton<ISonosHouseholdClient>(householdClient);
                 services.RemoveAll<IOfficeSonosConnectionStore>();
                 services.AddSingleton<IOfficeSonosConnectionStore>(connectionStore);
+                if (playbackClient is not null)
+                {
+                    services.RemoveAll<ISonosPlaybackClient>();
+                    services.AddSingleton(playbackClient);
+                }
             },
         };
 
-    private static HttpClient CreateAdminClient(EntraApiFactory factory)
+    private static HttpClient CreateAdminClient(EntraApiFactory factory) =>
+        CreateRoleClient(factory, "Sonos.Administrator");
+
+    private static HttpClient CreateRoleClient(EntraApiFactory factory, string? role)
     {
         var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false,
         });
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", EntraApiFactory.CreateToken(role: "Sonos.Administrator"));
+            new AuthenticationHeaderValue("Bearer", EntraApiFactory.CreateToken(role: role));
         return client;
     }
 
@@ -313,7 +396,7 @@ public sealed class SonosHouseholdSelectionTests
         }
     }
 
-    private sealed class FakeSonosAuthorizationClient : ISonosAuthorizationClient
+    private sealed class FakeSonosAuthorizationClient(bool revokeOnRefresh = false) : ISonosAuthorizationClient
     {
         public string CreateAuthorizationUri(string state) =>
             QueryHelpers.AddQueryString("https://sonos.example/authorize", "state", state);
@@ -330,7 +413,81 @@ public sealed class SonosHouseholdSelectionTests
         public Task<SonosTokenSet> RefreshAccessTokenAsync(
             SonosTokenSet currentTokens,
             CancellationToken cancellationToken) =>
-            throw new NotSupportedException("Token refresh is not used by this test client.");
+            revokeOnRefresh
+                ? Task.FromException<SonosTokenSet>(new SonosAuthorizationRevokedException("invalid_grant"))
+                : Task.FromException<SonosTokenSet>(
+                    new NotSupportedException("Token refresh is not used by this test client."));
+    }
+
+    private sealed class FakeSonosPlaybackClient : ISonosPlaybackClient
+    {
+        public string? LastHouseholdId { get; private set; }
+        public string? LastGroupId { get; private set; }
+        public int GroupListRequests { get; private set; }
+        public List<string> Operations { get; } = [];
+
+        public Task<IReadOnlyList<SonosGroup>> GetGroupsAsync(
+            string accessToken,
+            string householdId,
+            CancellationToken cancellationToken)
+        {
+            GroupListRequests++;
+            LastHouseholdId = householdId;
+            return Task.FromResult<IReadOnlyList<SonosGroup>>(
+                [new SonosGroup("group-one", "Office", "PLAYBACK_STATE_PLAYING", ["player-one"])]);
+        }
+
+        public Task<SonosPlaybackData> GetPlaybackAsync(
+            string accessToken,
+            string groupId,
+            CancellationToken cancellationToken)
+        {
+            LastGroupId = groupId;
+            return Task.FromResult(new SonosPlaybackData(
+                groupId,
+                "PLAYBACK_STATE_PLAYING",
+                1000,
+                true,
+                true,
+                true,
+                null,
+                null,
+                35,
+                false,
+                false));
+        }
+
+        public Task SetGroupVolumeAsync(
+            string accessToken,
+            string groupId,
+            int volume,
+            CancellationToken cancellationToken) =>
+            RecordOperationAsync($"volume:{groupId}:{volume}");
+
+        public Task SetGroupMuteAsync(
+            string accessToken,
+            string groupId,
+            bool muted,
+            CancellationToken cancellationToken) =>
+            RecordOperationAsync($"mute:{groupId}:{muted}");
+
+        public Task PlayAsync(string accessToken, string groupId, CancellationToken cancellationToken) =>
+            RecordOperationAsync($"play:{groupId}");
+
+        public Task PauseAsync(string accessToken, string groupId, CancellationToken cancellationToken) =>
+            RecordOperationAsync($"pause:{groupId}");
+
+        public Task SkipToNextTrackAsync(string accessToken, string groupId, CancellationToken cancellationToken) =>
+            RecordOperationAsync($"skip-next:{groupId}");
+
+        public Task SkipToPreviousTrackAsync(string accessToken, string groupId, CancellationToken cancellationToken) =>
+            RecordOperationAsync($"skip-previous:{groupId}");
+
+        private Task RecordOperationAsync(string operation)
+        {
+            Operations.Add(operation);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class InMemoryAuthorizationStateStore : ISonosAuthorizationStateStore
