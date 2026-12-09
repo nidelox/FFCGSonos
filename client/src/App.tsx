@@ -3,6 +3,7 @@ import { InteractionRequiredAuthError, InteractionStatus } from '@azure/msal-bro
 import { useIsAuthenticated, useMsal } from '@azure/msal-react'
 import { apiScopes, isIdentityConfigurationComplete } from './authConfig'
 import SonosConnectionPanel from './SonosConnectionPanel'
+import SonosPlaybackPanel from './SonosPlaybackPanel'
 import './App.css'
 
 type AccessState = 'idle' | 'checking' | 'authorized' | 'administrator' | 'denied' | 'error'
@@ -203,6 +204,9 @@ function App() {
           </section>
           {(accessState === 'authorized' || accessState === 'administrator') && (
             <SonosConnectionPanel getApiAccessToken={getApiAccessToken} />
+          )}
+          {accessState === 'authorized' && (
+            <SonosPlaybackPanel getApiAccessToken={getApiAccessToken} />
           )}
         </>
       )}

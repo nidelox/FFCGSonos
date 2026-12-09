@@ -88,6 +88,10 @@ describe('App', () => {
         return new Response(null, { status: 403 })
       }
 
+      if (String(input) === '/api/sonos/groups') {
+        return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+
       return new Response(
         JSON.stringify({ status: 'notConnected', householdId: null }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -184,5 +188,6 @@ describe('App', () => {
 
     expect(await screen.findByRole('heading', { name: 'Administrator access granted' })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Connect Sonos' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Speaker group')).not.toBeInTheDocument()
   })
 })

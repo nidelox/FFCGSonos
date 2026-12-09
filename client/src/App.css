@@ -35,6 +35,105 @@
   margin-top: 1rem;
 }
 
+.playback-card {
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 1rem;
+}
+
+.playback-group-picker {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.playback-group-picker label,
+.volume-control label {
+  color: #0f172a;
+  font-weight: 650;
+}
+
+.playback-group-picker select {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.6rem;
+  background: #fff;
+  color: #0f172a;
+  font: inherit;
+}
+
+.playback-group-picker select:focus-visible,
+.volume-control input:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 3px;
+}
+
+.playback-details {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.playback-state {
+  margin: 0 !important;
+  font-weight: 650;
+}
+
+.now-playing {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.now-playing h3 {
+  margin: 0 0 0.5rem;
+  color: #0f172a;
+  font-size: 1rem;
+}
+
+.now-playing p {
+  margin: 0.25rem 0;
+}
+
+.now-playing .track-title {
+  color: #0f172a;
+  font-weight: 650;
+}
+
+.album-art {
+  width: 5rem;
+  height: 5rem;
+  flex: 0 0 auto;
+  border-radius: 0.6rem;
+  object-fit: cover;
+}
+
+.playback-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.volume-control {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.volume-control input {
+  width: 100%;
+  accent-color: #1d4ed8;
+}
+
+.volume-control p {
+  margin: 0;
+}
+
+.stale-message {
+  margin: 0 !important;
+  color: #92400e !important;
+  font-weight: 650;
+}
+
 .household-selection {
   display: grid;
   gap: 0.75rem;

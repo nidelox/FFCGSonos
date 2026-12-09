@@ -24,7 +24,7 @@
 
 - [x] 4.1 Implement authorized API operations for existing groups, playback state and metadata, group volume, play, pause and skips; verify group targeting, valid and invalid volume, unsupported commands and Sonos failures with tests.
 - [x] 4.2 Handle vanished groups, stale state, rate limits and Sonos outages explicitly; verify refresh and error responses with mocked Sonos calls.
-- [ ] 4.3 Build the group selector, now-playing display, playback and volume controls; verify missing metadata, command errors and state changes with frontend tests.
+- [x] 4.3 Build the group selector, now-playing display, playback and volume controls; verify missing metadata, command errors and state changes with frontend tests.
 - [ ] 4.4 Poll while the controller is active, refresh after commands and back off on failures; verify external changes appear after a successful refresh and unavailable data is marked stale.
 - [ ] 4.5 Document supported controls, Sonos limitations, secure storage prerequisites and operational recovery; verify the documented setup matches the implemented behavior.
 

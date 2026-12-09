@@ -1,0 +1,176 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import SonosPlaybackPanel from './SonosPlaybackPanel'
+
+const jsonResponse = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+
+const groups = [
+  { id: 'group-one', name: 'Office', playbackState: 'PLAYBACK_STATE_PLAYING', playerIds: ['player-one'] },
+]
+
+const playback = {
+  groupId: 'group-one',
+  playbackState: 'PLAYBACK_STATE_PLAYING',
+  positionMillis: 1000,
+  canSkip: true,
+  canSkipBack: true,
+  canPause: true,
+  currentItem: {
+    title: 'Test track',
+    artist: 'Test artist',
+    album: 'Test album',
+    imageUrl: null,
+    serviceName: 'Test service',
+    durationMillis: 120000,
+  },
+  streamInfo: null,
+  volume: 35,
+  muted: false,
+  volumeFixed: false,
+}
+
+describe('SonosPlaybackPanel', () => {
+  const getApiAccessToken = vi.fn()
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    getApiAccessToken.mockResolvedValue('test-access-token')
+    vi.stubGlobal('fetch', vi.fn())
+  })
+
+  it('loads the selected group playback and displays available metadata', async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input) === '/api/sonos/groups') return jsonResponse(groups)
+      if (String(input) === '/api/sonos/groups/group-one/playback') return jsonResponse(playback)
+      throw new Error(`Unexpected request: ${String(input)}`)
+    })
+
+    render(<SonosPlaybackPanel getApiAccessToken={getApiAccessToken} />)
+
+    fireEvent.change(await screen.findByLabelText('Speaker group'), {
+      target: { value: 'group-one' },
+    })
+
+    expect(await screen.findByText('Test track')).toBeInTheDocument()
+    expect(screen.getByText('Test artist')).toBeInTheDocument()
+    expect(screen.getByText('Test album')).toBeInTheDocument()
+    expect(screen.getByText('Playback state: PLAYBACK_STATE_PLAYING')).toBeInTheDocument()
+    expect(screen.getByLabelText('Group volume: 35')).toHaveValue('35')
+    const playbackRequest = vi.mocked(fetch).mock.calls.find(([input]) =>
+      String(input) === '/api/sonos/groups/group-one/playback')
+    expect(playbackRequest?.[1]?.credentials).toBe('same-origin')
+    expect(new Headers(playbackRequest?.[1]?.headers).get('Authorization'))
+      .toBe('Bearer test-access-token')
+  })
+
+  it('explains when Sonos does not provide track metadata', async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input) === '/api/sonos/groups') return jsonResponse(groups)
+      if (String(input) === '/api/sonos/groups/group-one/playback') {
+        return jsonResponse({ ...playback, currentItem: null })
+      }
+      throw new Error(`Unexpected request: ${String(input)}`)
+    })
+
+    render(<SonosPlaybackPanel getApiAccessToken={getApiAccessToken} />)
+    fireEvent.change(await screen.findByLabelText('Speaker group'), {
+      target: { value: 'group-one' },
+    })
+
+    expect(await screen.findByText('No track information is available.')).toBeInTheDocument()
+  })
+
+  it('reports command errors without presenting the command as successful', async () => {
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const path = String(input)
+      if (path === '/api/sonos/groups') return jsonResponse(groups)
+      if (path === '/api/sonos/groups/group-one/playback') return jsonResponse(playback)
+      if (path === '/api/sonos/groups/group-one/commands/pause' && init?.method === 'POST') {
+        return jsonResponse({ title: 'Sonos rejected the request for the current playback source.' }, 409)
+      }
+      throw new Error(`Unexpected request: ${path}`)
+    })
+
+    render(<SonosPlaybackPanel getApiAccessToken={getApiAccessToken} />)
+    fireEvent.change(await screen.findByLabelText('Speaker group'), {
+      target: { value: 'group-one' },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Pause' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Sonos rejected the request for the current playback source.',
+    )
+    expect(screen.queryByText('Playback updated.')).not.toBeInTheDocument()
+  })
+
+  it('refreshes playback state after a successful command', async () => {
+    let playbackState = 'PLAYBACK_STATE_PLAYING'
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const path = String(input)
+      if (path === '/api/sonos/groups') return jsonResponse(groups)
+      if (path === '/api/sonos/groups/group-one/playback') {
+        return jsonResponse({ ...playback, playbackState })
+      }
+      if (path === '/api/sonos/groups/group-one/commands/pause' && init?.method === 'POST') {
+        playbackState = 'PLAYBACK_STATE_PAUSED'
+        return new Response(null, { status: 204 })
+      }
+      throw new Error(`Unexpected request: ${path}`)
+    })
+
+    render(<SonosPlaybackPanel getApiAccessToken={getApiAccessToken} />)
+    fireEvent.change(await screen.findByLabelText('Speaker group'), {
+      target: { value: 'group-one' },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Pause' }))
+
+    expect(await screen.findByText('Playback state: PLAYBACK_STATE_PAUSED')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Playback updated.')).toBeInTheDocument())
+    expect(fetch).toHaveBeenCalledTimes(4)
+  })
+
+  it('applies volume and mute changes, then displays the refreshed values', async () => {
+    let currentVolume = 35
+    let muted = false
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const path = String(input)
+      if (path === '/api/sonos/groups') return jsonResponse(groups)
+      if (path === '/api/sonos/groups/group-one/playback') {
+        return jsonResponse({ ...playback, volume: currentVolume, muted })
+      }
+      if (path === '/api/sonos/groups/group-one/volume' && init?.method === 'PUT') {
+        currentVolume = (JSON.parse(String(init.body)) as { volume: number }).volume
+        return new Response(null, { status: 204 })
+      }
+      if (path === '/api/sonos/groups/group-one/mute' && init?.method === 'PUT') {
+        muted = (JSON.parse(String(init.body)) as { muted: boolean }).muted
+        return new Response(null, { status: 204 })
+      }
+      throw new Error(`Unexpected request: ${path}`)
+    })
+
+    render(<SonosPlaybackPanel getApiAccessToken={getApiAccessToken} />)
+    fireEvent.change(await screen.findByLabelText('Speaker group'), {
+      target: { value: 'group-one' },
+    })
+    fireEvent.change(await screen.findByLabelText('Group volume: 35'), {
+      target: { value: '64' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Set volume' }))
+
+    expect(await screen.findByLabelText('Group volume: 64')).toHaveValue('64')
+    fireEvent.click(screen.getByRole('button', { name: 'Mute' }))
+
+    expect(await screen.findByRole('button', { name: 'Unmute' })).toBeInTheDocument()
+    const volumeRequest = vi.mocked(fetch).mock.calls.find(([input]) =>
+      String(input) === '/api/sonos/groups/group-one/volume')
+    const muteRequest = vi.mocked(fetch).mock.calls.find(([input]) =>
+      String(input) === '/api/sonos/groups/group-one/mute')
+    expect(JSON.parse(String(volumeRequest?.[1]?.body))).toEqual({ volume: 64 })
+    expect(JSON.parse(String(muteRequest?.[1]?.body))).toEqual({ muted: true })
+  })
+})
