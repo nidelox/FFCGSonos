@@ -17,6 +17,7 @@ public sealed class EntraApiFactory : WebApplicationFactory<Program>
 
     private static readonly SymmetricSecurityKey SigningKey = new(
         Encoding.UTF8.GetBytes("test-signing-key-that-is-at-least-32-bytes"));
+    public Action<IServiceCollection>? ConfigureTestServices { get; set; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -36,7 +37,9 @@ public sealed class EntraApiFactory : WebApplicationFactory<Program>
         {
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
             {
-                options.Authority = null;
+                options.Authority = null!;
+                options.MetadataAddress = null!;
+                options.ConfigurationManager = null!;
                 options.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidateIssuer = true,
@@ -51,6 +54,7 @@ public sealed class EntraApiFactory : WebApplicationFactory<Program>
                     ClockSkew = TimeSpan.Zero,
                 };
             });
+            ConfigureTestServices?.Invoke(services);
         });
     }
 

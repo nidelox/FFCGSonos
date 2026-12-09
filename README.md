@@ -91,6 +91,23 @@ before starting the API. The Vite `/api` proxy forwards the callback to the
 backend. Keep tunnel URLs and all credentials in local environment settings,
 not in source control.
 
+The API also needs the Sonos integration client ID and secret, plus a shared
+Azure Blob container for OAuth state. In local development, start Azurite and
+set these values with user secrets:
+
+```powershell
+dotnet user-secrets set "Sonos:ClientId" "<sonos-client-id>" --project src\OfficeSonos.Api
+dotnet user-secrets set "Sonos:ClientSecret" "<sonos-client-secret>" --project src\OfficeSonos.Api
+dotnet user-secrets set "Sonos:RedirectUri" "<public-https-callback-url>" --project src\OfficeSonos.Api
+dotnet user-secrets set "Sonos:AuthorizationState:ConnectionString" "UseDevelopmentStorage=true" --project src\OfficeSonos.Api
+```
+
+In Azure, configure `Sonos:AuthorizationState:BlobServiceUri` to the storage
+account's HTTPS Blob endpoint and grant the app's managed identity access to
+the configured container. The API stores only hashed state and browser-binding
+values in short-lived transaction blobs; each callback consumes its transaction
+conditionally so concurrent or replayed callbacks cannot both succeed.
+
 ## Build and run the container
 
 From the repository root:

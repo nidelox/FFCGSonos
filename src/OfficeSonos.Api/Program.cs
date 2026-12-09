@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Identity.Web;
 using OfficeSonos.Api.Authorization;
+using OfficeSonos.Api.Sonos;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -18,6 +19,10 @@ builder.Services.Configure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSch
     options.TokenValidationParameters.NameClaimType = "name";
 });
 builder.Services.AddSingleton<IAuthorizationHandler, ApiScopeAuthorizationHandler>();
+builder.Services.AddSonosAuthorizationStateStore(builder.Configuration);
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddHttpClient<ISonosAuthorizationClient, SonosAuthorizationClient>();
+builder.Services.AddSingleton<IStagedSonosAuthorizationStore, InMemoryStagedSonosAuthorizationStore>();
 
 var requiredScope = azureAd["ApiScope"] ?? "access_as_user";
 builder.Services.AddAuthorization(options =>
