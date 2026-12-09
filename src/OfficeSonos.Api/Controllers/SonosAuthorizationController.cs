@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
@@ -14,6 +15,8 @@ public sealed class SonosAuthorizationController(
     ISonosAuthorizationStateStore stateStore,
     ISonosAuthorizationClient sonosAuthorizationClient,
     IStagedSonosAuthorizationStore stagedAuthorizationStore,
+    ISonosHouseholdClient householdClient,
+    IOfficeSonosConnectionStore connectionStore,
     TimeProvider timeProvider,
     ILogger<SonosAuthorizationController> logger) : ControllerBase
 {
@@ -162,6 +165,173 @@ public sealed class SonosAuthorizationController(
         }
     }
 
+    [HttpGet("households")]
+    [Authorize(Policy = AuthorizationPolicies.Administrator)]
+    public async Task<IActionResult> GetHouseholds(CancellationToken cancellationToken)
+    {
+        if (!TryGetPendingAuthorization(out var browserBinding, out var tokenSet) || tokenSet is null)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Complete Sonos authorization before selecting a household.");
+        }
+
+        IReadOnlyList<SonosHousehold> households;
+        try
+        {
+            households = await householdClient.GetHouseholdsAsync(tokenSet.AccessToken, cancellationToken);
+        }
+        catch (HttpRequestException exception)
+        {
+            logger.LogError(exception, "Sonos household discovery failed.");
+            return Problem(
+                statusCode: StatusCodes.Status502BadGateway,
+                title: "Sonos households could not be loaded. The current connection was not changed.");
+        }
+        catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(exception, "Sonos household discovery timed out.");
+            return Problem(
+                statusCode: StatusCodes.Status502BadGateway,
+                title: "Sonos household discovery timed out. The current connection was not changed.");
+        }
+        catch (JsonException exception)
+        {
+            logger.LogError(exception, "Sonos returned an unreadable household list.");
+            return Problem(
+                statusCode: StatusCodes.Status502BadGateway,
+                title: "Sonos returned an invalid household list. The current connection was not changed.");
+        }
+        catch (InvalidDataException exception)
+        {
+            logger.LogError(exception, "Sonos returned an invalid household list.");
+            return Problem(
+                statusCode: StatusCodes.Status502BadGateway,
+                title: "Sonos returned an invalid household list. The current connection was not changed.");
+        }
+
+        if (households.Count == 0)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status422UnprocessableEntity,
+                title: "No Sonos households are available. The current connection was not changed.");
+        }
+
+        if (households.Count > 1)
+        {
+            return Ok(new SonosHouseholdSelectionResponse(
+                "selectionRequired",
+                null,
+                households.Select(household => household.Id).ToArray()));
+        }
+
+        var householdId = households[0].Id;
+        await connectionStore.ReplaceAsync(
+            new OfficeSonosConnection(householdId, tokenSet, timeProvider.GetUtcNow()),
+            cancellationToken);
+        stagedAuthorizationStore.Remove(browserBinding);
+        ClearBrowserBindingCookie();
+        return Ok(new SonosHouseholdSelectionResponse("connected", householdId, []));
+    }
+
+    [HttpPost("households")]
+    [Authorize(Policy = AuthorizationPolicies.Administrator)]
+    public async Task<IActionResult> SelectHousehold(
+        [FromBody] SelectSonosHouseholdRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetPendingAuthorization(out var browserBinding, out var tokenSet) || tokenSet is null)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Complete Sonos authorization before selecting a household.");
+        }
+
+        IReadOnlyList<SonosHousehold> households;
+        try
+        {
+            households = await householdClient.GetHouseholdsAsync(tokenSet.AccessToken, cancellationToken);
+        }
+        catch (HttpRequestException exception)
+        {
+            logger.LogError(exception, "Sonos household discovery failed during selection.");
+            return Problem(
+                statusCode: StatusCodes.Status502BadGateway,
+                title: "Sonos households could not be verified. The current connection was not changed.");
+        }
+        catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(exception, "Sonos household verification timed out.");
+            return Problem(
+                statusCode: StatusCodes.Status502BadGateway,
+                title: "Sonos household verification timed out. The current connection was not changed.");
+        }
+        catch (JsonException exception)
+        {
+            logger.LogError(exception, "Sonos returned an unreadable household list during selection.");
+            return Problem(
+                statusCode: StatusCodes.Status502BadGateway,
+                title: "Sonos returned an invalid household list. The current connection was not changed.");
+        }
+        catch (InvalidDataException exception)
+        {
+            logger.LogError(exception, "Sonos returned an invalid household list during selection.");
+            return Problem(
+                statusCode: StatusCodes.Status502BadGateway,
+                title: "Sonos returned an invalid household list. The current connection was not changed.");
+        }
+
+        if (!households.Any(household =>
+                string.Equals(household.Id, request.HouseholdId, StringComparison.Ordinal)))
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Select a household returned by Sonos.",
+            });
+        }
+
+        await connectionStore.ReplaceAsync(
+            new OfficeSonosConnection(request.HouseholdId, tokenSet, timeProvider.GetUtcNow()),
+            cancellationToken);
+        stagedAuthorizationStore.Remove(browserBinding);
+        ClearBrowserBindingCookie();
+        return Ok(new SonosHouseholdSelectionResponse("connected", request.HouseholdId, []));
+    }
+
+    [HttpDelete("pending")]
+    [Authorize(Policy = AuthorizationPolicies.Administrator)]
+    public IActionResult CancelPendingAuthorization()
+    {
+        if (!Request.Cookies.TryGetValue(BrowserBindingCookie, out var browserBinding)
+            || !stagedAuthorizationStore.TryGet(browserBinding, timeProvider.GetUtcNow(), out _))
+        {
+            return Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "There is no pending Sonos connection to cancel.");
+        }
+
+        stagedAuthorizationStore.Remove(browserBinding);
+        ClearBrowserBindingCookie();
+        return NoContent();
+    }
+
+    private bool TryGetPendingAuthorization(out string browserBinding, out SonosTokenSet? tokenSet)
+    {
+        if (Request.Cookies.TryGetValue(BrowserBindingCookie, out var cookieValue)
+            && stagedAuthorizationStore.TryGet(cookieValue, timeProvider.GetUtcNow(), out var pendingTokenSet)
+            && pendingTokenSet is not null)
+        {
+            browserBinding = cookieValue;
+            tokenSet = pendingTokenSet;
+            return true;
+        }
+
+        browserBinding = string.Empty;
+        tokenSet = null;
+        return false;
+    }
+
     private IActionResult RedirectToAuthorizationResult(string result) =>
         Redirect(QueryHelpers.AddQueryString(ApplicationPath, "sonosAuthorization", result));
 
@@ -177,3 +347,11 @@ public sealed class SonosAuthorizationController(
         MaxAge = maxAge,
     };
 }
+
+public sealed record SonosHouseholdSelectionResponse(
+    string Status,
+    string? HouseholdId,
+    IReadOnlyList<string> Households);
+
+public sealed record SelectSonosHouseholdRequest(
+    [param: Required] string HouseholdId);
