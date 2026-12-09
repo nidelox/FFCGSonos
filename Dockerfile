@@ -3,6 +3,9 @@ WORKDIR /workspace/client
 COPY client/package.json client/package-lock.json ./
 RUN npm ci
 COPY client/ ./
+ARG VITE_ENTRA_TENANT_ID
+ARG VITE_ENTRA_CLIENT_ID
+ARG VITE_ENTRA_API_SCOPE
 RUN npm run build
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS publish

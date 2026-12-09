@@ -1,5 +1,45 @@
 # Office Sonos Controller
 
+## Microsoft Entra setup
+
+Use separate single-tenant app registrations for the API and the React single-page
+application (SPA).
+
+### Register and configure the API
+
+1. In the API app registration, open **Expose an API** and set the Application ID
+   URI to `api://<api-app-client-id>`.
+2. Add a delegated scope named `access_as_user`. The full scope value used by the
+   SPA is `api://<api-app-client-id>/access_as_user`.
+3. Add two app roles, both enabled and assignable to **Users/Groups**. Their
+   values must be `Sonos.Controller` and `Sonos.Administrator`.
+
+### Register and configure the SPA
+
+1. Add the **Single-page application** platform and register
+   `http://localhost:5173` as a redirect URI for local development. Add the
+   deployed application origin as a redirect URI when hosting the container.
+2. Under **API permissions**, add the API's delegated `access_as_user` permission.
+   Grant tenant-wide admin consent if required by the tenant's consent policy.
+3. In the API's **Enterprise applications** entry, assign users or groups the
+   `Sonos.Controller` role for playback access. Assign administrators
+   `Sonos.Administrator`; administrators who also use playback must receive both
+   roles.
+
+The API requires the `access_as_user` scope and the appropriate role on each
+request. `Sonos.Controller` protects playback access and `Sonos.Administrator`
+protects administration; neither role implies the other. The API authorization
+tests verify the scope, audience, and separate role requirements.
+
+For local development, set `AzureAd__TenantId` to the tenant ID,
+`AzureAd__ClientId` to the **API** app client ID, and
+`AzureAd__Audience` to `api://<api-app-client-id>`. In
+`client\.env.local`, set `VITE_ENTRA_TENANT_ID` to the same tenant ID,
+`VITE_ENTRA_CLIENT_ID` to the **SPA** app client ID, and
+`VITE_ENTRA_API_SCOPE` to the full delegated scope URI above. These IDs and
+scope values are not secrets; never put client secrets or access tokens in the
+frontend configuration.
+
 ## Local development
 
 Requirements: .NET 10 SDK, Node.js 24 or later, and npm.
@@ -56,7 +96,11 @@ not in source control.
 From the repository root:
 
 ```powershell
-docker build -t office-sonos-controller:local .
+docker build `
+  --build-arg VITE_ENTRA_TENANT_ID="<tenant-id>" `
+  --build-arg VITE_ENTRA_CLIENT_ID="<spa-app-client-id>" `
+  --build-arg VITE_ENTRA_API_SCOPE="api://<api-app-client-id>/access_as_user" `
+  -t office-sonos-controller:local .
 docker run --rm -p 8080:8080 `
   -e AzureAd__TenantId="<tenant-id>" `
   -e AzureAd__ClientId="<api-app-client-id>" `
