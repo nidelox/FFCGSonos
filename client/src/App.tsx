@@ -1,121 +1,168 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useEffect, useState } from 'react'
+import { InteractionRequiredAuthError, InteractionStatus } from '@azure/msal-browser'
+import { useIsAuthenticated, useMsal } from '@azure/msal-react'
+import { apiScopes, isIdentityConfigurationComplete } from './authConfig'
 import './App.css'
 
+type AccessState = 'idle' | 'checking' | 'authorized' | 'denied' | 'error'
+
 function App() {
-  const [count, setCount] = useState(0)
+  const isAuthenticated = useIsAuthenticated()
+  const { accounts, inProgress, instance } = useMsal()
+  const [accessState, setAccessState] = useState<AccessState>('idle')
+  const [accessError, setAccessError] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [retryCount, setRetryCount] = useState(0)
+
+  useEffect(() => {
+    if (!isIdentityConfigurationComplete || !isAuthenticated || inProgress !== InteractionStatus.None) {
+      setAccessState('idle')
+      return
+    }
+
+    const account = accounts[0]
+    if (!account) {
+      setAccessError('No signed-in account is available. Sign in again to continue.')
+      setAccessState('error')
+      return
+    }
+
+    const controller = new AbortController()
+    let active = true
+    setAccessError('')
+    setAccessState('checking')
+
+    const verifyControllerAccess = async () => {
+      try {
+        const token = await instance.acquireTokenSilent({ account, scopes: apiScopes })
+        const response = await fetch('/api/access/controller', {
+          headers: { Authorization: `Bearer ${token.accessToken}` },
+          signal: controller.signal,
+        })
+
+        if (!active) return
+
+        if (response.status === 403) {
+          setAccessState('denied')
+          return
+        }
+
+        if (response.status === 401) {
+          setAccessError('Your sign-in could not be authorized. Sign in again to continue.')
+          setAccessState('error')
+          return
+        }
+
+        if (!response.ok) {
+          throw new Error(`Access check failed with HTTP ${response.status}.`)
+        }
+
+        setAccessState('authorized')
+      } catch (error) {
+        if (!active) return
+
+        if (error instanceof InteractionRequiredAuthError) {
+          try {
+            await instance.acquireTokenRedirect({ account, scopes: apiScopes })
+          } catch (redirectError) {
+            console.error('Interactive API token acquisition failed.', redirectError)
+            setAccessError('We could not request an API sign-in. Please try again.')
+            setAccessState('error')
+          }
+          return
+        }
+
+        console.error('Controller access verification failed.', error)
+        setAccessError('We could not verify your controller access. Please try again.')
+        setAccessState('error')
+      }
+    }
+
+    void verifyControllerAccess()
+
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [accounts, inProgress, instance, isAuthenticated, retryCount])
+
+  const signIn = async () => {
+    setActionError('')
+    try {
+      await instance.loginRedirect({ scopes: apiScopes })
+    } catch (error) {
+      console.error('Microsoft sign-in could not be started.', error)
+      setActionError('We could not start Microsoft sign-in. Please try again.')
+    }
+  }
+
+  const signOut = async () => {
+    setActionError('')
+    try {
+      await instance.logoutRedirect({ account: accounts[0] })
+    } catch (error) {
+      console.error('Sign-out could not be started.', error)
+      setActionError('We could not sign you out. Please try again.')
+    }
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+    <main className="app-shell">
+      <header className="app-header">
+        <p className="eyebrow">OFFICE AUDIO</p>
+        <h1>Sonos Controller</h1>
+      </header>
 
-      <div className="ticks"></div>
+      {!isIdentityConfigurationComplete && (
+        <section className="status-card" role="alert">
+          <h2>Sign-in is not configured</h2>
+          <p>Set the Entra tenant, client ID, and API scope in the local environment before signing in.</p>
+        </section>
+      )}
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+      {isIdentityConfigurationComplete && !isAuthenticated && (
+        <section className="status-card">
+          <h2>Sign in to continue</h2>
+          <p>Use your work account to check whether you can control the office Sonos system.</p>
+          <button type="button" onClick={signIn} disabled={inProgress !== InteractionStatus.None}>
+            Sign in with Microsoft
+          </button>
+          {actionError && <p className="error-message" role="alert">{actionError}</p>}
+        </section>
+      )}
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+      {isIdentityConfigurationComplete && isAuthenticated && (
+        <section className="status-card" aria-live="polite">
+          {inProgress !== InteractionStatus.None || accessState === 'checking' ? (
+            <p role="status">Checking your office controller access…</p>
+          ) : accessState === 'authorized' ? (
+            <>
+              <h2>Controller access granted</h2>
+              <p>You are signed in and can use the office controller.</p>
+            </>
+          ) : accessState === 'denied' ? (
+            <>
+              <h2>Access denied</h2>
+              <p>Your account is not assigned the Sonos controller role. Contact an administrator if you need access.</p>
+            </>
+          ) : accessState === 'error' ? (
+            <>
+              <h2>Access could not be verified</h2>
+              <p className="error-message" role="alert">{accessError}</p>
+              <button type="button" onClick={() => setRetryCount((count) => count + 1)}>
+                Try again
+              </button>
+            </>
+          ) : (
+            <p role="status">Preparing your session…</p>
+          )}
+          <button className="secondary-button" type="button" onClick={signOut}>
+            Sign out
+          </button>
+          {actionError && <p className="error-message" role="alert">{actionError}</p>}
+        </section>
+      )}
+    </main>
   )
 }
 

@@ -1,11 +1,129 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { InteractionStatus, PublicClientApplication, type AccountInfo } from '@azure/msal-browser'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { useIsAuthenticated, useMsal } from '@azure/msal-react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 
+vi.mock('@azure/msal-react', () => ({
+  useIsAuthenticated: vi.fn(),
+  useMsal: vi.fn(),
+}))
+
+vi.mock('./authConfig', () => ({
+  apiScopes: ['api://office-sonos/access_as_user'],
+  isIdentityConfigurationComplete: true,
+}))
+
+const account: AccountInfo = {
+  homeAccountId: 'employee',
+  localAccountId: 'employee',
+  environment: 'login.microsoftonline.com',
+  tenantId: 'test-tenant',
+  username: 'employee@example.com',
+  name: 'Test Employee',
+}
+
+const msalInstance = new PublicClientApplication({
+  auth: { clientId: '00000000-0000-0000-0000-000000000001' },
+})
+const logger = msalInstance.getLogger()
+
+const loginRedirect = vi.spyOn(msalInstance, 'loginRedirect')
+const acquireTokenSilent = vi.spyOn(msalInstance, 'acquireTokenSilent')
+const logoutRedirect = vi.spyOn(msalInstance, 'logoutRedirect')
+
 describe('App', () => {
-  it('renders the application shell', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(useIsAuthenticated).mockReturnValue(false)
+    vi.mocked(useMsal).mockReturnValue({
+      accounts: [],
+      inProgress: InteractionStatus.None,
+      instance: msalInstance,
+      logger,
+    })
+    vi.stubGlobal('fetch', vi.fn())
+  })
+
+  it('prompts a signed-out visitor to sign in', async () => {
     render(<App />)
 
-    expect(screen.getByRole('heading', { name: 'Get started' })).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole('button', { name: 'Sign in with Microsoft' }))
+
+    expect(loginRedirect).toHaveBeenCalledOnce()
+    expect(screen.getByRole('heading', { name: 'Sign in to continue' })).toBeInTheDocument()
+  })
+
+  it('acquires an API token and shows controller access when authorized', async () => {
+    vi.mocked(useIsAuthenticated).mockReturnValue(true)
+    vi.mocked(useMsal).mockReturnValue({
+      accounts: [account],
+      inProgress: InteractionStatus.None,
+      instance: msalInstance,
+      logger,
+    })
+    acquireTokenSilent.mockResolvedValue({
+      accessToken: 'test-access-token',
+      account,
+      authority: 'https://login.microsoftonline.com/test-tenant',
+      uniqueId: 'employee',
+      tenantId: 'test-tenant',
+      scopes: ['api://office-sonos/access_as_user'],
+      idToken: '',
+      idTokenClaims: {},
+      fromCache: true,
+      expiresOn: new Date(Date.now() + 60_000),
+      extExpiresOn: new Date(Date.now() + 60_000),
+      tokenType: 'Bearer',
+      correlationId: 'test',
+      cloudGraphHostName: '',
+      msGraphHost: '',
+    })
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 200 }))
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: 'Controller access granted' })).toBeInTheDocument()
+    expect(acquireTokenSilent).toHaveBeenCalledOnce()
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/access/controller',
+      expect.objectContaining({
+        headers: { Authorization: 'Bearer test-access-token' },
+      }),
+    )
+  })
+
+  it('shows an access-denied state when the API rejects the user role', async () => {
+    vi.mocked(useIsAuthenticated).mockReturnValue(true)
+    vi.mocked(useMsal).mockReturnValue({
+      accounts: [account],
+      inProgress: InteractionStatus.None,
+      instance: msalInstance,
+      logger,
+    })
+    acquireTokenSilent.mockResolvedValue({
+      accessToken: 'test-access-token',
+      account,
+      authority: 'https://login.microsoftonline.com/test-tenant',
+      uniqueId: 'employee',
+      tenantId: 'test-tenant',
+      scopes: ['api://office-sonos/access_as_user'],
+      idToken: '',
+      idTokenClaims: {},
+      fromCache: true,
+      expiresOn: new Date(Date.now() + 60_000),
+      extExpiresOn: new Date(Date.now() + 60_000),
+      tokenType: 'Bearer',
+      correlationId: 'test',
+      cloudGraphHostName: '',
+      msGraphHost: '',
+    })
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 403 }))
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument()
+    expect(screen.getByText(/not assigned the Sonos controller role/)).toBeInTheDocument()
+    expect(logoutRedirect).not.toHaveBeenCalled()
   })
 })
