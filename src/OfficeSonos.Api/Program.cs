@@ -33,6 +33,7 @@ builder.Services.AddOfficeSonosPersistence(
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHttpClient<ISonosAuthorizationClient, SonosAuthorizationClient>();
 builder.Services.AddHttpClient<ISonosHouseholdClient, SonosHouseholdClient>();
+builder.Services.AddHttpClient<ISonosPlaybackClient, SonosPlaybackClient>();
 builder.Services.AddSingleton<IStagedSonosAuthorizationStore, InMemoryStagedSonosAuthorizationStore>();
 builder.Services.AddSingleton<ISonosConnectionManager, SonosConnectionManager>();
 
