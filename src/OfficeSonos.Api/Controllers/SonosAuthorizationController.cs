@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.ComponentModel.DataAnnotations;
+using Azure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
@@ -142,6 +143,14 @@ public sealed class SonosAuthorizationController(
         catch (HttpRequestException exception)
         {
             logger.LogError(exception, "Sonos authorization code exchange failed.");
+            ClearBrowserBindingCookie();
+            return RedirectToAuthorizationResult("failed");
+        }
+        catch (RequestFailedException exception)
+        {
+            logger.LogError(
+                "Sonos client secret lookup failed with Key Vault status {Status}.",
+                exception.Status);
             ClearBrowserBindingCookie();
             return RedirectToAuthorizationResult("failed");
         }

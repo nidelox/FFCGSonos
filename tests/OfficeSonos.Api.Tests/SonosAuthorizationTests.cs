@@ -146,7 +146,10 @@ public sealed class SonosAuthorizationTests
             })
             .Build();
         using var httpClient = new HttpClient(handler);
-        var client = new SonosAuthorizationClient(httpClient, configuration);
+        var client = new SonosAuthorizationClient(
+            httpClient,
+            configuration,
+            new ConfigurationSonosClientSecretProvider(configuration));
 
         var authorizationUrl = client.CreateAuthorizationUri("opaque-state");
         var tokenSet = await client.ExchangeAuthorizationCodeAsync("authorization-code", CancellationToken.None);

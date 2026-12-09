@@ -1,3 +1,4 @@
+using Azure.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Identity.Web;
@@ -19,12 +20,20 @@ builder.Services.Configure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSch
     options.TokenValidationParameters.NameClaimType = "name";
 });
 builder.Services.AddSingleton<IAuthorizationHandler, ApiScopeAuthorizationHandler>();
-builder.Services.AddSonosAuthorizationStateStore(builder.Configuration);
+var azureCredential = AzureCredentialFactory.Create(builder.Environment);
+builder.Services.AddSingleton<TokenCredential>(azureCredential);
+builder.Services.AddSonosAuthorizationStateStore(
+    builder.Configuration,
+    builder.Environment,
+    azureCredential);
+builder.Services.AddOfficeSonosPersistence(
+    builder.Configuration,
+    builder.Environment,
+    azureCredential);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHttpClient<ISonosAuthorizationClient, SonosAuthorizationClient>();
 builder.Services.AddHttpClient<ISonosHouseholdClient, SonosHouseholdClient>();
 builder.Services.AddSingleton<IStagedSonosAuthorizationStore, InMemoryStagedSonosAuthorizationStore>();
-builder.Services.AddSingleton<IOfficeSonosConnectionStore, InMemoryOfficeSonosConnectionStore>();
 
 var requiredScope = azureAd["ApiScope"] ?? "access_as_user";
 builder.Services.AddAuthorization(options =>

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Azure;
+using Azure.Core;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 
@@ -99,7 +100,9 @@ public static class SonosAuthorizationStateStoreRegistration
 {
     public static IServiceCollection AddSonosAuthorizationStateStore(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IHostEnvironment environment,
+        TokenCredential credential)
     {
         var containerName = configuration["Sonos:AuthorizationState:Container"] ?? "sonos-authorization-state";
         var connectionString = configuration["Sonos:AuthorizationState:ConnectionString"];
@@ -107,17 +110,30 @@ public static class SonosAuthorizationStateStoreRegistration
 
         if (!string.IsNullOrWhiteSpace(connectionString))
         {
+            if (!environment.IsDevelopment())
+            {
+                throw new InvalidOperationException(
+                    "Sonos:AuthorizationState:ConnectionString is only supported in Development.");
+            }
+
             var container = new BlobServiceClient(connectionString).GetBlobContainerClient(containerName);
             services.AddSingleton<ISonosAuthorizationStateStore>(
                 new AzureBlobSonosAuthorizationStateStore(container));
         }
-        else if (Uri.TryCreate(serviceUri, UriKind.Absolute, out var blobServiceUri)
-                 && blobServiceUri.Scheme == Uri.UriSchemeHttps)
+        else if (!string.IsNullOrWhiteSpace(serviceUri))
         {
-            var container = new BlobServiceClient(blobServiceUri, new Azure.Identity.DefaultAzureCredential())
+            var blobServiceUri = AzureCredentialFactory.RequireHttpsUri(
+                configuration,
+                "Sonos:AuthorizationState:BlobServiceUri");
+            var container = new BlobServiceClient(blobServiceUri, credential)
                 .GetBlobContainerClient(containerName);
             services.AddSingleton<ISonosAuthorizationStateStore>(
                 new AzureBlobSonosAuthorizationStateStore(container));
+        }
+        else if (!environment.IsDevelopment())
+        {
+            throw new InvalidOperationException(
+                "Configure Sonos:AuthorizationState:BlobServiceUri for durable authorization state.");
         }
         else
         {

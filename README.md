@@ -108,6 +108,37 @@ the configured container. The API stores only hashed state and browser-binding
 values in short-lived transaction blobs; each callback consumes its transaction
 conditionally so concurrent or replayed callbacks cannot both succeed.
 
+In Development, the connection is stored as protected data under the current
+user's local application-data directory, and Data Protection uses its normal
+local key ring. On Windows, the key ring is protected by DPAPI. In Azure, use
+the system-assigned managed identity and configure durable connection storage,
+Data Protection, and the Sonos client secret:
+
+```text
+Sonos:AuthorizationState:BlobServiceUri=https://<storage-account>.blob.core.windows.net
+Sonos:Connection:BlobServiceUri=https://<storage-account>.blob.core.windows.net
+DataProtection:KeyBlobUri=https://<storage-account>.blob.core.windows.net/<key-container>/dataprotection.xml
+DataProtection:KeyVaultKeyUri=https://<vault>.vault.azure.net/keys/<key-name>
+KeyVault:VaultUri=https://<vault>.vault.azure.net
+KeyVault:SonosClientSecretName=sonos-client-secret
+Sonos:ClientId=<sonos-client-id>
+Sonos:RedirectUri=https://<application-host>/api/sonos/callback
+```
+
+The connection uses the `office-sonos-connections` container by default and is
+encrypted with ASP.NET Core Data Protection before it is written. The key ring
+is stored in the separate `dataprotection.xml` blob and encrypted with the
+versionless Key Vault key identifier. Keep older Key Vault key versions enabled
+so previously written keys remain decryptable. Do not configure
+`Sonos:ClientSecret` in Azure; the API loads it from the named Key Vault secret.
+Grant the managed identity **Storage Blob Data Contributor** on the state,
+connection, and Data Protection blobs/containers, **Key Vault Secrets User**
+for the Sonos secret, and **Key Vault Crypto User** for the Data Protection
+key. Production rejects connection-string credentials and requires the durable
+Blob and Key Vault settings at startup. Create the container referenced by
+`DataProtection:KeyBlobUri` before starting the API; the API creates its
+authorization-state and connection containers when needed.
+
 ## Build and run the container
 
 From the repository root:
@@ -119,6 +150,7 @@ docker build `
   --build-arg VITE_ENTRA_API_SCOPE="api://<api-app-client-id>/access_as_user" `
   -t office-sonos-controller:local .
 docker run --rm -p 8080:8080 `
+  -e ASPNETCORE_ENVIRONMENT=Development `
   -e AzureAd__TenantId="<tenant-id>" `
   -e AzureAd__ClientId="<api-app-client-id>" `
   -e AzureAd__Audience="api://<api-app-client-id>" `

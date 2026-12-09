@@ -20,7 +20,10 @@ public sealed record SonosTokenSet(
 
 public sealed class SonosAuthorizationNotConfiguredException(string message) : Exception(message);
 
-public sealed class SonosAuthorizationClient(HttpClient httpClient, IConfiguration configuration)
+public sealed class SonosAuthorizationClient(
+    HttpClient httpClient,
+    IConfiguration configuration,
+    ISonosClientSecretProvider clientSecretProvider)
     : ISonosAuthorizationClient
 {
     private const string AuthorizationEndpoint = "https://api.sonos.com/login/v3/oauth";
@@ -46,7 +49,7 @@ public sealed class SonosAuthorizationClient(HttpClient httpClient, IConfigurati
         CancellationToken cancellationToken)
     {
         var clientId = RequiredSetting("Sonos:ClientId");
-        var clientSecret = RequiredSetting("Sonos:ClientSecret");
+        var clientSecret = await clientSecretProvider.GetSecretAsync(cancellationToken);
         var redirectUri = RequiredRedirectUri();
         using var request = new HttpRequestMessage(HttpMethod.Post, TokenEndpoint)
         {
