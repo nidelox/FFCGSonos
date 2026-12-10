@@ -391,6 +391,18 @@ button:disabled {
     color: #f5f5f4;
   }
 
+  .menu-toggle {
+    display: grid;
+    width: 2.75rem;
+    padding: 0;
+    place-items: center;
+  }
+
+  .menu-toggle svg {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
   .menu-options {
     position: absolute;
     z-index: 2;
@@ -409,6 +421,22 @@ button:disabled {
     width: 100%;
     text-align: left;
     background: transparent;
+  }
+
+  .menu-options .playback-group-picker {
+    min-width: 13rem;
+    padding: 0.6rem;
+    border-bottom: 1px solid #52565a;
+  }
+
+  .menu-options .playback-group-picker .secondary-button {
+    margin-top: 0;
+  }
+
+  .status-card .selected-group {
+    margin: -1rem 0 0;
+    color: #a7aaa9;
+    font-size: 0.9rem;
   }
 
   .status-card {

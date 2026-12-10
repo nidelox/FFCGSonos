@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { MutedIcon, NextIcon, PauseIcon, PlayIcon, PreviousIcon, VolumeIcon } from './PlayerIcons'
 import RoomControls from './RoomControls'
 import {
@@ -41,6 +42,8 @@ type SonosPlayback = {
 type SonosPlaybackPanelProps = {
   accountId: string
   getApiAccessToken: () => Promise<string>
+  groupPickerTarget?: HTMLElement | null
+  onOpenGroupPicker?: () => void
 }
 
 function parseCurrentItem(value: unknown): SonosCurrentItem | null {
@@ -122,7 +125,9 @@ function formatTime(milliseconds: number): string {
     : `${minutes}:${String(seconds % 60).padStart(2, '0')}`
 }
 
-export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: SonosPlaybackPanelProps) {
+export default function SonosPlaybackPanel({
+  accountId, getApiAccessToken, groupPickerTarget, onOpenGroupPicker,
+}: SonosPlaybackPanelProps) {
   const [groups, setGroups] = useState<SonosGroup[]>([])
   const [selectedGroupId, setSelectedGroupId] = useState('')
   const [playback, setPlayback] = useState<SonosPlayback | null>(null)
@@ -441,6 +446,7 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
   }
 
   const isLoadingPlayback = Boolean(selectedGroupId && playback === null && !errorMessage)
+  const selectedGroupName = groups.find((group) => group.id === selectedGroupId)?.name
   const canPlay = playback !== null && !isBusy
   const isPlaying = playback?.playbackState === 'PLAYBACK_STATE_PLAYING'
   const duration = playback?.currentItem?.durationMillis
@@ -513,9 +519,7 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
     }
   }
 
-  return (
-    <section className="status-card playback-card" aria-labelledby="playback-heading">
-      <h2 id="playback-heading">Playback controls</h2>
+  const groupPicker = (
       <div className="playback-group-picker">
         <label htmlFor="sonos-group">Speaker group</label>
         <select
@@ -538,13 +542,25 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
           {isLoadingGroups ? 'Loading groups…' : 'Refresh groups'}
         </button>
       </div>
+  )
+
+  return (
+    <section className="status-card playback-card" aria-labelledby="playback-heading">
+      <h2 id="playback-heading">Playback controls</h2>
+      {selectedGroupName && <p className="selected-group">Speaker group: {selectedGroupName}</p>}
+      {groupPickerTarget ? createPortal(groupPicker, groupPickerTarget) : groupPicker}
 
       {isLoadingGroups && <p role="status">Loading Sonos groups…</p>}
       {!isLoadingGroups && groups.length === 0 && !errorMessage && (
         <p role="status">No existing Sonos groups are available.</p>
       )}
       {!isLoadingGroups && groups.length > 0 && !selectedGroupId && (
-        <p role="status">Choose a speaker group to view its playback.</p>
+        <div>
+          <p role="status">Choose a speaker group to view its playback.</p>
+          {onOpenGroupPicker && (
+            <button type="button" className="pill-button" onClick={onOpenGroupPicker}>Choose speaker group</button>
+          )}
+        </div>
       )}
       {isLoadingPlayback && <p role="status">Loading playback…</p>}
 

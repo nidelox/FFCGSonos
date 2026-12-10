@@ -2,6 +2,41 @@ schema: spec-driven
 rules:
   tasks:
     - End every task with a commit
+lifecycle:
+  actions:
+    create-feature-branch:
+      title: Create feature branch
+      description: Prepare a branch for the planned change before implementation.
+      instructions: |
+        Before implementing, use the change name to choose the branch
+        feature/<change-name>. Inspect the current branch and worktree first.
+        If already on that branch, continue. Otherwise, create it from master
+        only when currently on master and doing so will preserve all existing
+        work. Uncommitted files belonging to this change's planning artifacts
+        may remain in the worktree; do not stash, discard, or commit them
+        automatically. If there are unrelated changes, the expected branch
+        already exists, or the current branch is not master, stop and ask the
+        user how to proceed. Report errors rather than continuing on master.
+    create-draft-pr:
+      title: Create draft pull request
+      description: Publish the completed change for review.
+      instructions: |
+        Once all apply tasks are complete, verify the current branch is
+        feature/<change-name>, the worktree is clean, and it has commits to
+        propose against master. Never commit or discard pending work
+        automatically. Check GitHub authentication and look for an existing
+        pull request for this branch targeting master. If one exists, report
+        its URL without creating another. Otherwise push the feature branch
+        to origin and create a draft pull request targeting master with a
+        summary and verification results. Do not force-push. If a check, push,
+        or PR creation fails, report the error and leave existing work intact.
+  triggers:
+    - on: change.apply.before
+      action: create-feature-branch
+      mode: suggest
+    - on: change.apply.completed
+      action: create-draft-pr
+      mode: suggest
 # Project context (optional)
 # Add only constraints that should guide OpenSpec artifacts and workflows.
 # Include constraints an agent cannot infer by reading the code.

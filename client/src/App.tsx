@@ -17,6 +17,7 @@ function App() {
   const [retryCount, setRetryCount] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
   const [connectionOpen, setConnectionOpen] = useState(false)
+  const [groupPickerTarget, setGroupPickerTarget] = useState<HTMLDivElement | null>(null)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
 
   const getApiAccessToken = useCallback(async () => {
@@ -144,6 +145,11 @@ function App() {
     }
   }
 
+  const openGroupPicker = () => {
+    setMenuOpen(true)
+    window.requestAnimationFrame(() => groupPickerTarget?.querySelector<HTMLSelectElement>('#sonos-group')?.focus())
+  }
+
   return (
     <main className="app-shell">
       <header className="app-header">
@@ -153,29 +159,31 @@ function App() {
         </div>
         {isIdentityConfigurationComplete && isAuthenticated && (
           <div className="app-menu">
-            <button type="button" className="menu-toggle" ref={menuButtonRef} aria-expanded={menuOpen}
+            <button type="button" className="menu-toggle" ref={menuButtonRef} aria-label="Menu" aria-expanded={menuOpen}
               aria-controls="app-menu-options" onClick={() => setMenuOpen((open) => !open)}>
-              Menu
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none"
+                stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
             </button>
-            {menuOpen && (
-              <nav id="app-menu-options" className="menu-options" aria-label="Account and connection"
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') {
-                    setMenuOpen(false)
-                    menuButtonRef.current?.focus()
-                  }
+            <nav id="app-menu-options" className="menu-options" aria-label="Application menu" hidden={!menuOpen}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  setMenuOpen(false)
+                  menuButtonRef.current?.focus()
+                }
+              }}>
+              <div ref={setGroupPickerTarget} />
+              {(accessState === 'authorized' || accessState === 'administrator') && (
+                <button type="button" onClick={() => {
+                  setConnectionOpen((open) => !open)
+                  setMenuOpen(false)
                 }}>
-                {(accessState === 'authorized' || accessState === 'administrator') && (
-                  <button type="button" onClick={() => {
-                    setConnectionOpen((open) => !open)
-                    setMenuOpen(false)
-                  }}>
-                    Sonos connection
-                  </button>
-                )}
-                <button type="button" onClick={() => void signOut()}>Sign out</button>
-              </nav>
-            )}
+                  Sonos connection
+                </button>
+              )}
+              <button type="button" onClick={() => void signOut()}>Sign out</button>
+            </nav>
           </div>
         )}
       </header>
@@ -234,6 +242,8 @@ function App() {
               key={accounts[0].homeAccountId}
               accountId={accounts[0].homeAccountId}
               getApiAccessToken={getApiAccessToken}
+              groupPickerTarget={groupPickerTarget}
+              onOpenGroupPicker={openGroupPicker}
             />
           )}
         </>

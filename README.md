@@ -130,6 +130,11 @@ returned to the application to discover households. If Sonos returns more than
 one household, select the office household to finish. A failed or cancelled
 flow does not replace an existing connection.
 
+Controllers can choose or refresh the speaker group under **Menu**. The player
+shows the selected group's name; if a choice is required, **Choose speaker
+group** opens the menu. The selection is remembered for the signed-in account
+when browser storage is available.
+
 The connection panel reports when setup is needed, which household is connected,
 when the Sonos authorization must be renewed by an administrator, or when
 Sonos/storage is temporarily unavailable. For local setup, first configure the
