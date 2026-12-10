@@ -71,6 +71,29 @@ describe('SonosPlaybackPanel', () => {
     expect(vi.mocked(fetch).mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true)
   })
 
+  it('asks for a choice when the selected group vanishes and several remain', async () => {
+    const extra = (id: string, name: string) => ({ id, name, playbackState: null, playerIds: [] })
+    let available = [...groups, extra('group-two', 'Meeting room'), extra('group-three', 'Kitchen')]
+    localStorage.setItem('sonos.selectedGroup.employee', 'group-one')
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input) === '/api/sonos/groups') return jsonResponse(available)
+      if (String(input).endsWith('/playback')) return jsonResponse(playback)
+      throw new Error(`Unexpected request: ${String(input)}`)
+    })
+
+    render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
+    await waitFor(() => expect(screen.getByLabelText('Speaker group')).toHaveValue('group-one'))
+    expect(await screen.findByText('Test track')).toBeVisible()
+
+    available = available.slice(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh groups' }))
+
+    await waitFor(() => expect(screen.getByLabelText('Speaker group')).toHaveValue(''))
+    expect(screen.getByText('Choose a speaker group to view its playback.')).toBeVisible()
+    expect(screen.queryByText('Test track')).not.toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true)
+  })
+
   it('asks for a choice when storage is unavailable and multiple groups exist', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })

@@ -1,7 +1,10 @@
 import type { ReactNode } from 'react'
 import { InteractionStatus } from '@azure/msal-browser'
 
-const accounts = [{ homeAccountId: sessionStorage.getItem('e2e-account') ?? 'test-account', username: 'test@example.invalid' }]
+const accounts = [{
+  homeAccountId: sessionStorage.getItem('e2e-account') ?? 'test-account',
+  username: 'test@example.invalid',
+}]
 const instance = {
   acquireTokenSilent: async () => ({ accessToken: 'e2e-test-token' }),
   acquireTokenRedirect: async () => {},
@@ -9,7 +12,7 @@ const instance = {
   logoutRedirect: async () => { sessionStorage.setItem('e2e-signout', 'true') },
 }
 
-export function MsalProvider({ children }: { children: ReactNode }) {
+export function MsalProvider({ children }: { children: ReactNode }): ReactNode {
   return children
 }
 
