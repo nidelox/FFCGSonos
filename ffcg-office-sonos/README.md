@@ -142,3 +142,48 @@ repository variables and federated Azure identity described by the deployment
 configuration; releases fail until those prerequisites are configured.
 Superseded commits are skipped before deployment, and deployment jobs are
 serialized.
+
+Configure these GitHub Actions repository variables:
+
+| Variable | Value |
+| --- | --- |
+| `AZURE_CLIENT_ID` | Client ID of the Azure deployment identity |
+| `AZURE_TENANT_ID` | Tenant ID of that identity |
+| `AZURE_SUBSCRIPTION_ID` | Subscription containing the target resource group |
+| `AZURE_RESOURCE_GROUP` | Target resource group |
+| `OFFICE_SONOS_ENVIRONMENT` | Same stable environment name used for bootstrap |
+| `OFFICE_SONOS_STORAGE_SKU` | Bootstrap storage SKU; defaults to `Standard_LRS` |
+| `OFFICE_SONOS_KEY_VAULT_SKU` | Bootstrap vault SKU; defaults to `standard` |
+| `GHCR_IMAGE` | Lowercase package path, `ghcr.io/<owner>/<image>`, without tag or digest |
+| `GHCR_USERNAME` | Account with read access to that private package |
+| `ENTRA_TENANT_ID` | Existing application tenant ID |
+| `ENTRA_API_CLIENT_ID` | Existing API registration client ID |
+| `ENTRA_API_AUDIENCE` | Existing API audience output |
+| `ENTRA_SPA_CLIENT_ID` | Existing SPA registration client ID |
+| `ENTRA_API_SCOPE` | Existing delegated API scope output |
+| `SONOS_CLIENT_ID` | Sonos integration client ID |
+
+Store the runtime pull token as the GitHub Actions secret `GHCR_PULL_TOKEN`.
+Use a GitHub credential authorized for the private package with only the
+necessary package read permissions; if required, authorize it for the
+organization's SSO. The workflow's separate `GITHUB_TOKEN` needs package
+write access to the existing package and is used only for publishing.
+
+Create a separate Entra deployment identity with a GitHub OIDC federated
+credential restricted to this repository's `master` branch and audience
+`api://AzureADTokenExchange`. Use the exact subject claim GitHub supplies for
+the repository; its format depends on repository settings. Grant the identity
+only the resource deployment and role-assignment permissions needed at the
+target scope. Azure login uses federation, not an Azure client secret.
+
+The workflow fails if required deployment inputs are absent, or if the latest
+revision is not ready with the expected digest and an HTTP 200 health response
+within the retry window. Health does not prove that the external integrations
+work; perform the authenticated Sonos and persistence checks separately.
+
+To rotate the GHCR pull token, issue a replacement with the same minimum read
+access, update the GitHub secret, and deploy a real image with
+`bootstrap=false` using the new token. Verify a fresh image pull and health
+before revoking the old token. Updating the GitHub secret alone does not
+update Container Apps; the next successful release or an explicit real-image
+deployment must apply it.

@@ -40,6 +40,7 @@ jobs:
         run: |
           az bicep build --file ffcg-office-sonos/main.bicep --stdout > /dev/null
           az bicep lint --file ffcg-office-sonos/main.bicep
+          bash ffcg-office-sonos/test-verify-deployment.sh
 
   publish:
     needs: validate
@@ -111,10 +112,13 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Deploy immutable image
+        id: deployment
         if: steps.current.outputs.deploy == 'true'
         env:
           AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
           OFFICE_SONOS_ENVIRONMENT: ${{ vars.OFFICE_SONOS_ENVIRONMENT }}
+          OFFICE_SONOS_STORAGE_SKU: ${{ vars.OFFICE_SONOS_STORAGE_SKU }}
+          OFFICE_SONOS_KEY_VAULT_SKU: ${{ vars.OFFICE_SONOS_KEY_VAULT_SKU }}
           OFFICE_SONOS_BOOTSTRAP: 'false'
           OFFICE_SONOS_IMAGE: ${{ needs.publish.outputs.image }}
           GHCR_USERNAME: ${{ vars.GHCR_USERNAME }}
@@ -125,9 +129,31 @@ jobs:
           SONOS_CLIENT_ID: ${{ vars.SONOS_CLIENT_ID }}
         run: |
           set -euo pipefail
-          [[ -n "$AZURE_RESOURCE_GROUP" && -n "$GHCR_PULL_TOKEN" ]]
-          az deployment group create \
+          for name in AZURE_RESOURCE_GROUP OFFICE_SONOS_ENVIRONMENT OFFICE_SONOS_IMAGE GHCR_USERNAME GHCR_PULL_TOKEN ENTRA_TENANT_ID ENTRA_API_CLIENT_ID ENTRA_API_AUDIENCE SONOS_CLIENT_ID; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Required deployment input $name is missing."
+              exit 1
+            fi
+          done
+          if [[ ! "$OFFICE_SONOS_IMAGE" =~ ^ghcr\.io/.+@sha256:[0-9a-f]{64}$ ]]; then
+            echo '::error::Expected an immutable GHCR image digest.'
+            exit 1
+          fi
+          export OFFICE_SONOS_STORAGE_SKU="${OFFICE_SONOS_STORAGE_SKU:-Standard_LRS}"
+          export OFFICE_SONOS_KEY_VAULT_SKU="${OFFICE_SONOS_KEY_VAULT_SKU:-standard}"
+          outputs="$(az deployment group create \
             --name "office-sonos-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             --resource-group "$AZURE_RESOURCE_GROUP" \
             --parameters ffcg-office-sonos/main.bicepparam \
-            --query properties.outputs --output json --only-show-errors
+            --query '{appName:properties.outputs.appName.value,appOrigin:properties.outputs.appOrigin.value}' \
+            --output json --only-show-errors)"
+          echo "appName=$(jq -er '.appName | select(length > 0)' <<< "$outputs")" >> "$GITHUB_OUTPUT"
+          echo "appOrigin=$(jq -er '.appOrigin | select(length > 0)' <<< "$outputs")" >> "$GITHUB_OUTPUT"
+      - name: Verify the deployed revision
+        if: steps.current.outputs.deploy == 'true'
+        env:
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          APP_NAME: ${{ steps.deployment.outputs.appName }}
+          APP_ORIGIN: ${{ steps.deployment.outputs.appOrigin }}
+          IMAGE: ${{ needs.publish.outputs.image }}
+        run: bash ffcg-office-sonos/verify-deployment.sh "$AZURE_RESOURCE_GROUP" "$APP_NAME" "$APP_ORIGIN" "$IMAGE"

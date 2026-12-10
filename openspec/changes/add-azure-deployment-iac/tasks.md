@@ -9,7 +9,7 @@
 ## 2. Automated delivery
 
 - [x] 2.1 Add GitHub Actions validation and build/publish/deploy on `master`, using OIDC for Azure, the configured private GHCR repository, frontend build arguments, an immutable image digest, and safeguards against stale releases; verify workflow syntax, permissions, trigger, failure propagation, and digest handoff; commit.
-- [ ] 2.2 Configure secure runtime registry credentials and deployment readiness checks; verify missing credentials or failed readiness report failure, and document GitHub variables, federation, pull credential setup and rotation; commit.
+- [x] 2.2 Configure secure runtime registry credentials and deployment readiness checks; verify missing credentials or failed readiness report failure, and document GitHub variables, federation, pull credential setup and rotation; commit.
 
 ## 3. Integration
 
