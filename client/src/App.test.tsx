@@ -255,6 +255,7 @@ describe('App', () => {
     })
 
     const { rerender } = render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
     await waitFor(() => expect(screen.getByLabelText('Speaker group')).toHaveValue('one'))
     vi.mocked(useMsal).mockReturnValue({
       accounts: [otherAccount], inProgress: InteractionStatus.None, instance: msalInstance, logger,

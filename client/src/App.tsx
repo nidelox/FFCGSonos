@@ -17,6 +17,7 @@ function App() {
   const [retryCount, setRetryCount] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
   const [connectionOpen, setConnectionOpen] = useState(false)
+  const [groupPickerTarget, setGroupPickerTarget] = useState<HTMLDivElement | null>(null)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
 
   const getApiAccessToken = useCallback(async () => {
@@ -157,25 +158,24 @@ function App() {
               aria-controls="app-menu-options" onClick={() => setMenuOpen((open) => !open)}>
               Menu
             </button>
-            {menuOpen && (
-              <nav id="app-menu-options" className="menu-options" aria-label="Account and connection"
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') {
-                    setMenuOpen(false)
-                    menuButtonRef.current?.focus()
-                  }
+            <nav id="app-menu-options" className="menu-options" aria-label="Account and connection" hidden={!menuOpen}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  setMenuOpen(false)
+                  menuButtonRef.current?.focus()
+                }
+              }}>
+              <div ref={setGroupPickerTarget} />
+              {(accessState === 'authorized' || accessState === 'administrator') && (
+                <button type="button" onClick={() => {
+                  setConnectionOpen((open) => !open)
+                  setMenuOpen(false)
                 }}>
-                {(accessState === 'authorized' || accessState === 'administrator') && (
-                  <button type="button" onClick={() => {
-                    setConnectionOpen((open) => !open)
-                    setMenuOpen(false)
-                  }}>
-                    Sonos connection
-                  </button>
-                )}
-                <button type="button" onClick={() => void signOut()}>Sign out</button>
-              </nav>
-            )}
+                  Sonos connection
+                </button>
+              )}
+              <button type="button" onClick={() => void signOut()}>Sign out</button>
+            </nav>
           </div>
         )}
       </header>
@@ -234,6 +234,7 @@ function App() {
               key={accounts[0].homeAccountId}
               accountId={accounts[0].homeAccountId}
               getApiAccessToken={getApiAccessToken}
+              groupPickerTarget={groupPickerTarget}
             />
           )}
         </>

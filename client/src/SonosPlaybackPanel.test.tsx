@@ -94,6 +94,37 @@ describe('SonosPlaybackPanel', () => {
     expect(vi.mocked(fetch).mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true)
   })
 
+  it('keeps menu selection authoritative when an earlier playback request finishes late', async () => {
+    const target = document.createElement('div')
+    document.body.appendChild(target)
+    const second = { id: 'group-two', name: 'Meeting room', playbackState: null, playerIds: [] }
+    let finishFirst!: (response: Response) => void
+    const firstPlayback = new Promise<Response>((resolve) => { finishFirst = resolve })
+    localStorage.setItem('sonos.selectedGroup.employee', 'group-one')
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input) === '/api/sonos/groups') return jsonResponse([...groups, second])
+      if (String(input) === '/api/sonos/groups/group-one/playback') return firstPlayback
+      if (String(input) === '/api/sonos/groups/group-two/playback') {
+        return jsonResponse({ ...playback, groupId: 'group-two', currentItem: { ...playback.currentItem, title: 'Meeting track' } })
+      }
+      throw new Error(`Unexpected request: ${String(input)}`)
+    })
+
+    const { unmount } = render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken}
+      groupPickerTarget={target} />)
+    await waitFor(() => expect(target.querySelector('select')).toHaveValue('group-one'))
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(
+      '/api/sonos/groups/group-one/playback', expect.anything(),
+    ))
+    fireEvent.change(screen.getByLabelText('Speaker group'), { target: { value: 'group-two' } })
+    expect(await screen.findByText('Meeting track')).toBeVisible()
+    await act(async () => { finishFirst(jsonResponse(playback)) })
+    expect(screen.queryByText('Test track')).not.toBeInTheDocument()
+    expect(screen.getByText('Meeting track')).toBeVisible()
+    unmount()
+    target.remove()
+  })
+
   it('asks for a choice when storage is unavailable and multiple groups exist', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
