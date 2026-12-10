@@ -93,14 +93,18 @@ describe('App', () => {
       }
 
       return new Response(
-        JSON.stringify({ status: 'notConnected', householdId: null }),
+        JSON.stringify({ status: 'connected', householdId: 'office-household' }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       )
     })
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: 'Controller access granted' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Playback controls' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Controller access granted' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sonos connection' }))
+    expect(await screen.findByRole('heading', { name: 'Office Sonos connection' })).toBeVisible()
     expect(acquireTokenSilent).toHaveBeenCalled()
     expect(fetch).toHaveBeenCalledWith(
       '/api/access/controller',
@@ -186,8 +190,41 @@ describe('App', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: 'Administrator access granted' })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Connect Sonos' })).toBeInTheDocument()
     expect(screen.queryByLabelText('Speaker group')).not.toBeInTheDocument()
+  })
+
+  it('provides sign-out from the menu for an authenticated user', async () => {
+    vi.mocked(useIsAuthenticated).mockReturnValue(true)
+    vi.mocked(useMsal).mockReturnValue({
+      accounts: [account],
+      inProgress: InteractionStatus.None,
+      instance: msalInstance,
+      logger,
+    })
+    acquireTokenSilent.mockResolvedValue({
+      accessToken: 'test-access-token',
+      account,
+      authority: 'https://login.microsoftonline.com/test-tenant',
+      uniqueId: 'employee',
+      tenantId: 'test-tenant',
+      scopes: ['api://office-sonos/access_as_user'],
+      idToken: '',
+      idTokenClaims: {},
+      fromCache: true,
+      expiresOn: new Date(Date.now() + 60_000),
+      extExpiresOn: new Date(Date.now() + 60_000),
+      tokenType: 'Bearer',
+      correlationId: 'test',
+      cloudGraphHostName: '',
+      msGraphHost: '',
+    })
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 403 }))
+
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+
+    expect(logoutRedirect).toHaveBeenCalledOnce()
   })
 })

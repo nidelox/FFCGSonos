@@ -14,6 +14,7 @@ type HouseholdSelection = {
 type SonosConnectionPanelProps = {
   getApiAccessToken: () => Promise<string>
   navigate?: (url: string) => void
+  open?: boolean
 }
 
 async function parseConnectionStatus(response: Response): Promise<ConnectionStatus> {
@@ -70,6 +71,7 @@ function getCallbackMessage(result: string): string {
 export default function SonosConnectionPanel({
   getApiAccessToken,
   navigate = (url) => window.location.assign(url),
+  open = true,
 }: SonosConnectionPanelProps) {
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus | null>(null)
   const [isAdministrator, setIsAdministrator] = useState(false)
@@ -252,7 +254,9 @@ export default function SonosConnectionPanel({
   }
 
   return (
-    <section className="status-card connection-card" aria-live="polite">
+    <section className="status-card connection-card" aria-live="polite"
+      hidden={!open && !notice && !errorMessage && households.length === 0
+        && (connectionStatus === null || connectionStatus.status === 'connected')}>
       <h2>Office Sonos connection</h2>
       {connectionStatus === null ? (
         <p role="status">Loading connection status…</p>

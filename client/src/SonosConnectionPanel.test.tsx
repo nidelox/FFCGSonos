@@ -71,10 +71,10 @@ describe('SonosConnectionPanel', () => {
       throw new Error(`Unexpected request: ${path}`)
     })
 
-    render(<SonosConnectionPanel getApiAccessToken={getApiAccessToken} />)
+    render(<SonosConnectionPanel getApiAccessToken={getApiAccessToken} open={false} />)
 
     expect(await screen.findByText('Choose the household used by the office before completing the connection.'))
-      .toBeInTheDocument()
+      .toBeVisible()
     fireEvent.change(screen.getByLabelText('Office household'), {
       target: { value: 'office-household' },
     })
@@ -104,5 +104,16 @@ describe('SonosConnectionPanel', () => {
       '/api/sonos/authorization/start',
       expect.anything(),
     )
+  })
+
+  it('shows recovery guidance while the connection panel is closed', async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input) === '/api/access/administrator') return jsonResponse({}, 403)
+      return jsonResponse({ status: 'reauthorizationRequired', householdId: null })
+    })
+
+    render(<SonosConnectionPanel getApiAccessToken={getApiAccessToken} open={false} />)
+
+    expect(await screen.findByText('Ask an administrator to reconnect the office Sonos account.')).toBeVisible()
   })
 })

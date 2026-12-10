@@ -228,12 +228,155 @@ button:disabled {
   color: #b91c1c !important;
 }
 
-@media (max-width: 40rem) {
   .app-shell {
-    padding-top: 2rem;
+    width: min(100% - 2.5rem, 32rem);
+    min-height: 100vh;
+    padding: 2rem 0 4rem;
+  }
+
+  .app-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+  }
+
+  .eyebrow {
+    color: #a7aaa9;
+  }
+
+  .app-header h1 {
+    color: #f5f5f4;
+    font-size: 1.25rem;
+    letter-spacing: -0.02em;
+  }
+
+  .app-menu {
+    position: relative;
+  }
+
+  .menu-toggle,
+  .menu-options button {
+    background: #303337;
+    color: #f5f5f4;
+  }
+
+  .menu-options {
+    position: absolute;
+    z-index: 2;
+    top: calc(100% + 0.5rem);
+    right: 0;
+    min-width: 12rem;
+    padding: 0.4rem;
+    border: 1px solid #52565a;
+    border-radius: 0.8rem;
+    background: #25282b;
+    box-shadow: 0 1rem 2rem rgb(0 0 0 / 35%);
+  }
+
+  .menu-options button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+  }
+
+  .status-card {
+    border-color: #3a3d40;
+    background: #222427;
+    box-shadow: 0 1rem 2.5rem rgb(0 0 0 / 20%);
+  }
+
+  .status-card h2,
+  .status-card h3,
+  .playback-group-picker label,
+  .volume-control label,
+  .household-selection label,
+  .now-playing .track-title {
+    color: #f5f5f4;
+  }
+
+  .status-card p {
+    color: #c5c7c5;
+  }
+
+  .playback-card {
+    gap: 1.5rem;
+    margin-top: 0;
+  }
+
+  .playback-group-picker select,
+  .household-selection select {
+    border-color: #53565a;
+    background: #303337;
+    color: #f5f5f4;
+  }
+
+  .now-playing {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .album-art {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+    border-radius: 0.8rem;
+  }
+
+  .album-art-placeholder {
+    display: grid;
+    place-items: center;
+    background: linear-gradient(135deg, #555a5e, #2a2d30);
+    color: #d7d9d7;
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+  }
+
+  .now-playing .track-title {
+    font-size: 1.4rem;
+  }
+
+  button {
+    background: #e7e9e6;
+    color: #17191b;
+  }
+
+  button:hover:enabled {
+    background: #fff;
+  }
+
+  .menu-options button:hover:enabled,
+  .menu-toggle:hover:enabled {
+    background: #464a4d;
+  }
+
+  .secondary-button {
+    color: #d3d8d1;
+  }
+
+  .secondary-button:hover:enabled {
+    color: #fff;
+  }
+
+  .volume-control input {
+    accent-color: #d8e6d3;
+  }
+
+  .stale-message {
+    color: #f6d58d !important;
+  }
+
+  .error-message {
+    color: #ffb4ab !important;
+  }
+
+  [hidden] {
+    display: none !important;
   }
 
   .status-card {
     padding: 1.25rem;
   }
-}

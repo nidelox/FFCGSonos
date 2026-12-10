@@ -476,13 +476,13 @@ export default function SonosPlaybackPanel({ getApiAccessToken }: SonosPlaybackP
         <div className="playback-details">
           <p className="playback-state">Playback state: {playback.playbackState}</p>
           <div className="now-playing">
-            {playback.currentItem?.imageUrl && (
+            {playback.currentItem?.imageUrl ? (
               <img
                 className="album-art"
                 src={playback.currentItem.imageUrl}
                 alt={`Album artwork for ${playback.currentItem.title || 'current playback'}`}
               />
-            )}
+            ) : <div className="album-art album-art-placeholder" aria-hidden="true">SONOS</div>}
             <div>
               <h3>Now playing</h3>
               {playback.currentItem?.title ? (

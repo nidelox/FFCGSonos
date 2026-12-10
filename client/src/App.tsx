@@ -15,6 +15,8 @@ function App() {
   const [accessError, setAccessError] = useState('')
   const [actionError, setActionError] = useState('')
   const [retryCount, setRetryCount] = useState(0)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [connectionOpen, setConnectionOpen] = useState(false)
 
   const getApiAccessToken = useCallback(async () => {
     const account = accounts[0]
@@ -144,8 +146,31 @@ function App() {
   return (
     <main className="app-shell">
       <header className="app-header">
-        <p className="eyebrow">OFFICE AUDIO</p>
-        <h1>Sonos Controller</h1>
+        <div>
+          <p className="eyebrow">OFFICE AUDIO</p>
+          <h1>Sonos Controller</h1>
+        </div>
+        {isIdentityConfigurationComplete && isAuthenticated && (
+          <div className="app-menu">
+            <button type="button" className="menu-toggle" aria-expanded={menuOpen}
+              aria-controls="app-menu-options" onClick={() => setMenuOpen((open) => !open)}>
+              Menu
+            </button>
+            {menuOpen && (
+              <nav id="app-menu-options" className="menu-options" aria-label="Account and connection">
+                {(accessState === 'authorized' || accessState === 'administrator') && (
+                  <button type="button" onClick={() => {
+                    setConnectionOpen((open) => !open)
+                    setMenuOpen(false)
+                  }}>
+                    Sonos connection
+                  </button>
+                )}
+                <button type="button" onClick={() => void signOut()}>Sign out</button>
+              </nav>
+            )}
+          </div>
+        )}
       </header>
 
       {!isIdentityConfigurationComplete && (
@@ -168,19 +193,10 @@ function App() {
 
       {isIdentityConfigurationComplete && isAuthenticated && (
         <>
+          {accessState !== 'authorized' && accessState !== 'administrator' && (
           <section className="status-card" aria-live="polite">
             {inProgress !== InteractionStatus.None || accessState === 'checking' ? (
               <p role="status">Checking your office controller access…</p>
-            ) : accessState === 'authorized' ? (
-              <>
-                <h2>Controller access granted</h2>
-                <p>You are signed in and can use the office controller.</p>
-              </>
-            ) : accessState === 'administrator' ? (
-              <>
-                <h2>Administrator access granted</h2>
-                <p>You can manage the shared Sonos connection. Playback requires the separate controller role.</p>
-              </>
             ) : accessState === 'denied' ? (
               <>
                 <h2>Access denied</h2>
@@ -197,13 +213,14 @@ function App() {
             ) : (
               <p role="status">Preparing your session…</p>
             )}
-            <button className="secondary-button" type="button" onClick={signOut}>
-              Sign out
-            </button>
-            {actionError && <p className="error-message" role="alert">{actionError}</p>}
           </section>
+          )}
+          {actionError && <p className="error-message" role="alert">{actionError}</p>}
           {(accessState === 'authorized' || accessState === 'administrator') && (
-            <SonosConnectionPanel getApiAccessToken={getApiAccessToken} />
+            <SonosConnectionPanel
+              getApiAccessToken={getApiAccessToken}
+              open={connectionOpen || accessState === 'administrator'}
+            />
           )}
           {accessState === 'authorized' && (
             <SonosPlaybackPanel getApiAccessToken={getApiAccessToken} />
