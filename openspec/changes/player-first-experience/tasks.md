@@ -16,4 +16,6 @@
 
 ## 3. Integration
 
-- [ ] 3.1 Run the affected API tests, frontend and Playwright tests, lint, and production build; verify the player and connection recovery flows at mobile and desktop sizes, including keyboard navigation, and document any unavailable live-Sonos verification; commit.
+- [x] 3.1 Run the affected API tests, frontend and Playwright tests, lint, and production build; verify the player and connection recovery flows at mobile and desktop sizes, including keyboard navigation, and document any unavailable live-Sonos verification; commit.
+
+  Integration verification used deterministic API and authentication fixtures. Live Sonos verification was not performed; it requires the office Sonos connection and authorized test accounts described in the README.

@@ -4,6 +4,7 @@ async function mockApi(page: Page, options: {
   controller?: boolean
   administrator?: boolean
   status?: string
+  withPlayback?: boolean
 } = {}) {
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url())
@@ -17,7 +18,15 @@ async function mockApi(page: Page, options: {
       return route.fulfill({ json: { status: options.status ?? 'connected', householdId: 'office' } })
     }
     if (url.pathname === '/api/sonos/groups') {
-      return route.fulfill({ json: [] })
+      return route.fulfill({ json: options.withPlayback
+        ? [{ id: 'office', name: 'Office', playerIds: ['one'] }] : [] })
+    }
+    if (url.pathname === '/api/sonos/groups/office/playback' && options.withPlayback) {
+      return route.fulfill({ json: {
+        groupId: 'office', playbackState: 'PLAYBACK_STATE_PAUSED', positionMillis: 1000,
+        canSeek: true, itemId: 'track', currentItem: { title: 'Test track', durationMillis: 120000 },
+        streamInfo: null, volume: 35, muted: false, volumeFixed: false,
+      } })
     }
     if (url.pathname === '/api/sonos/authorization/households') {
       return route.fulfill({ json: {
@@ -63,3 +72,27 @@ test('connection recovery is visible without opening the menu', async ({ page })
   await page.goto('/')
   await expect(page.getByText('Ask an administrator to reconnect the office Sonos account.')).toBeVisible()
 })
+
+for (const viewport of [{ width: 375, height: 812 }, { width: 1440, height: 900 }]) {
+  test(`player and recovery are usable with keyboard at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await mockApi(page, { status: 'reauthorizationRequired', withPlayback: true })
+    await page.goto('/')
+    await expect(page.getByText('Test track')).toBeVisible()
+    await expect(page.getByText('Ask an administrator to reconnect the office Sonos account.')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    const menu = page.getByRole('button', { name: 'Menu' })
+    await menu.focus()
+    await page.keyboard.press('Enter')
+    await expect(menu).toHaveAttribute('aria-expanded', 'true')
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Sonos connection' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Sign out' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveAttribute('aria-expanded', 'false')
+    await expect(menu).toBeFocused()
+    await page.getByLabel('Playback progress').focus()
+    await expect(page.getByLabel('Playback progress')).toBeFocused()
+  })
+}

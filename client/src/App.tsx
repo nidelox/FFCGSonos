@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { InteractionRequiredAuthError, InteractionStatus } from '@azure/msal-browser'
 import { useIsAuthenticated, useMsal } from '@azure/msal-react'
 import { apiScopes, isIdentityConfigurationComplete } from './authConfig'
@@ -17,6 +17,7 @@ function App() {
   const [retryCount, setRetryCount] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
   const [connectionOpen, setConnectionOpen] = useState(false)
+  const menuButtonRef = useRef<HTMLButtonElement>(null)
 
   const getApiAccessToken = useCallback(async () => {
     const account = accounts[0]
@@ -152,12 +153,18 @@ function App() {
         </div>
         {isIdentityConfigurationComplete && isAuthenticated && (
           <div className="app-menu">
-            <button type="button" className="menu-toggle" aria-expanded={menuOpen}
+            <button type="button" className="menu-toggle" ref={menuButtonRef} aria-expanded={menuOpen}
               aria-controls="app-menu-options" onClick={() => setMenuOpen((open) => !open)}>
               Menu
             </button>
             {menuOpen && (
-              <nav id="app-menu-options" className="menu-options" aria-label="Account and connection">
+              <nav id="app-menu-options" className="menu-options" aria-label="Account and connection"
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    setMenuOpen(false)
+                    menuButtonRef.current?.focus()
+                  }
+                }}>
                 {(accessState === 'authorized' || accessState === 'administrator') && (
                   <button type="button" onClick={() => {
                     setConnectionOpen((open) => !open)
