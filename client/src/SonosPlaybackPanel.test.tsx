@@ -407,6 +407,30 @@ describe('SonosPlaybackPanel', () => {
     expect(JSON.parse(String(seek?.[1]?.body))).toEqual({ positionMillis: 20000, itemId: 'item-one' })
   })
 
+  it('does not seek when the track changes while the slider is being dragged', async () => {
+    vi.useFakeTimers()
+    let itemId = 'item-one'
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const path = String(input)
+      if (path === '/api/sonos/groups') return jsonResponse(groups)
+      if (path.endsWith('/playback')) return jsonResponse({ ...playback, canSeek: true, itemId })
+      throw new Error(`Unexpected request: ${path}`)
+    })
+
+    render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    const slider = screen.getByLabelText('Playback progress')
+    fireEvent.keyDown(slider, { key: 'ArrowRight' })
+    fireEvent.change(slider, { target: { value: '20000' } })
+
+    itemId = 'item-two'
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000) })
+    fireEvent.keyUp(slider, { key: 'ArrowRight' })
+
+    expect(screen.getByRole('alert')).toHaveTextContent('The current track changed before seeking.')
+    expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).endsWith('/seek'))).toBe(false)
+  })
+
   it('marks playback stale when a seek cannot be confirmed', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     let reads = 0
