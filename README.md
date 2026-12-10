@@ -119,7 +119,11 @@ Assign the `Sonos.Administrator` app role to the account that will manage the
 shared Sonos connection. This role is separate from `Sonos.Controller`; an
 administrator who will also use playback must be assigned both roles. Sign in
 to the application with the administrator account and use **Connect Sonos** or
-**Reconnect Sonos** in the connection panel. The administrator role does not
+**Reconnect Sonos** in the connection panel. Controllers can open it with
+**Menu** > **Sonos connection**; an administrator without controller access
+sees connection management directly. Setup, authorization errors, and household
+selection also appear automatically when they need attention. Use **Menu** >
+**Sign out** to end the application session. The administrator role does not
 grant playback access; assign the separate controller role when the same person
 also needs to use playback. The browser is redirected to Sonos for consent, then
 returned to the application to discover households. If Sonos returns more than
@@ -167,18 +171,34 @@ authorization-state and connection containers when needed.
 
 ## Playback controls and operational recovery
 
-Playback is limited to existing groups in the selected office household. Select
-a group to view its playback state, available track metadata, volume and mute
-state. The controls can play, pause, skip to the previous or next track, set
+Playback is limited to existing groups in the selected office household. The
+player restores the group you last selected on this browser for your signed-in
+account. If it is unavailable, the player selects the only available group or
+asks you to choose when several exist. Selecting a group does not start playback.
+Browser storage failures are logged and group selection remains available.
+
+Select a group to view its playback state, available track metadata, volume and
+mute state. The controls can play, pause, skip to the previous or next track, set
 volume from 0 to 100, and mute or unmute. Skip and pause controls are disabled
 when Sonos reports that the current source does not support them; Sonos may
 still reject a command, in which case the controller reports the failure and
 does not show it as successful. The app does not search for or start music,
 change group membership, or schedule playback.
 
+Progress shows elapsed and total time when Sonos supplies both. The slider can
+seek only when the source explicitly supports it; otherwise it is read-only.
+Seek results are refreshed from Sonos, and failures or stale information are
+shown rather than presented as confirmed.
+
+Use **Room controls** to view the rooms in the selected group. Adjust a room's
+slider and select **Set [room] volume** to apply it, or use its mute button.
+Fixed-volume rooms cannot be adjusted but can still be muted. Unavailable rooms
+show an error; room state is refreshed while the panel is open and the page is
+visible. Group volume and mute remain separate controls.
+
 Group IDs can change when speakers are regrouped. If a selected group
-disappears, the controller refreshes the group list and asks the user to select
-an available group. Playback is refreshed when a group is selected and after
+disappears, the controller refreshes the group list and selects the sole remaining
+group, asks for a choice, or reports that no groups are available. Playback is refreshed when a group is selected and after
 each command, then polled every 15 seconds while the page is visible. On
 successive failures, polling backs off to 30, 60 and at most 120 seconds; it
 also honors a longer Sonos `Retry-After` value. The last known playback remains
@@ -186,7 +206,8 @@ visible when available during an outage and is marked as potentially stale
 until a refresh succeeds.
 
 For recovery, an administrator should use **Connect Sonos** when initial setup
-is missing or **Reconnect Sonos** when the authorization requires renewal. If
+is missing or **Reconnect Sonos** when the authorization requires renewal,
+opening **Menu** > **Sonos connection** if necessary. If
 multiple households are returned, select the office household. A failed
 reconnection does not replace the existing connection. For temporary Sonos
 rate limits or outages, let automatic retries continue or retry after the
@@ -219,6 +240,14 @@ office groups and playback state are visible, and verify supported controls on
 an appropriate test group. Confirm a user without either role is denied and
 that a revoked Sonos authorization is reported as requiring administrator
 reconnection.
+
+## Frontend tests
+
+From `client`, run `npm test`, `npm run lint`, and `npm run build`. For the
+deterministic browser tests, install Chromium once with
+`npx playwright install chromium --only-shell`, then run `npm run test:e2e`.
+The browser suite uses a separate test-only Vite configuration with simulated
+authentication and API responses; it does not exercise a live Sonos system.
 
 ## Azure Container Apps prerequisites
 
