@@ -13,5 +13,7 @@
 
 ## 3. Integration
 
-- [ ] 3.1 Run applicable template and workflow validation, API tests, frontend tests, lint, and production build; verify documented commands and configuration match the implementation, then commit.
+- [x] 3.1 Run applicable template and workflow validation, API tests, frontend tests, lint, and production build; verify documented commands and configuration match the implementation, then commit.
+
+  Validation passed: 61 API tests, 29 frontend tests, 15 browser tests, frontend lint and production build, Bicep build/lint, workflow structure and shell checks, and readiness tests. The installed Bicep CLI reports BCP081 warnings because it lacks type information for the selected API versions. Frontend lint and build report existing warnings.
 - [ ] 3.2 Where Azure, GHCR, Entra, and Sonos access are available, verify first deployment, HTTPS health, authenticated access, private image pull, unchanged redeployment, protected connection persistence across restart, and rollback to a prior digest; otherwise explicitly document which live checks remain unverified and why; commit.
