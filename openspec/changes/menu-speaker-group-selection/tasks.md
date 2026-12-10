@@ -8,4 +8,5 @@
 
 ## 2. Integration
 
-- [ ] 2.1 Run the relevant frontend tests, Playwright tests, lint, and production build; record results and commit the completed task.
+- [x] 2.1 Run the relevant frontend tests, Playwright tests, lint, and production build; record results and commit the completed task.
+  - Frontend tests: 29 passed. Playwright: 15 passed. Lint and production build passed, with two existing effect warnings and a bundle-size warning.
