@@ -1,0 +1,17 @@
+# Tasks
+
+## 1. Azure infrastructure
+
+- [ ] 1.1 Add parameterized Bicep for stable storage, private state/connection/key containers, Key Vault and the Data Protection key; compile and lint it, verify resource names and secure parameters/outputs, and document provisioning and data-retention requirements; commit.
+- [ ] 1.2 Add the Container Apps environment, logging, app, system identity, ingress, scaling, production settings, private GHCR pull configuration, and Blob/Key Vault role assignments; compile and lint the templates and verify the resulting resource properties and actual application-required role scopes; commit.
+- [ ] 1.3 Document and verify the staged bootstrap sequence, including existing Entra outputs, role-assignment permissions, Key Vault secret entry, callback/SPA registration, RBAC propagation, and non-destructive repeat deployment; commit.
+
+## 2. Automated delivery
+
+- [ ] 2.1 Add GitHub Actions validation and build/publish/deploy on `master`, using OIDC for Azure, the configured private GHCR repository, frontend build arguments, an immutable image digest, and safeguards against stale releases; verify workflow syntax, permissions, trigger, failure propagation, and digest handoff; commit.
+- [ ] 2.2 Configure secure runtime registry credentials and deployment readiness checks; verify missing credentials or failed readiness report failure, and document GitHub variables, federation, pull credential setup and rotation; commit.
+
+## 3. Integration
+
+- [ ] 3.1 Run applicable template and workflow validation, API tests, frontend tests, lint, and production build; verify documented commands and configuration match the implementation, then commit.
+- [ ] 3.2 Where Azure, GHCR, Entra, and Sonos access are available, verify first deployment, HTTPS health, authenticated access, private image pull, unchanged redeployment, protected connection persistence across restart, and rollback to a prior digest; otherwise explicitly document which live checks remain unverified and why; commit.
