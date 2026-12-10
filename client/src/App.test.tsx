@@ -103,7 +103,10 @@ describe('App', () => {
 
     expect(await screen.findByRole('heading', { name: 'Playback controls' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Controller access granted' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    const menu = screen.getByRole('button', { name: 'Menu' })
+    expect(menu.textContent).toBe('')
+    expect(menu.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    fireEvent.click(menu)
     fireEvent.click(screen.getByRole('button', { name: 'Sonos connection' }))
     expect(await screen.findByRole('heading', { name: 'Office Sonos connection' })).toBeVisible()
     expect(acquireTokenSilent).toHaveBeenCalled()
