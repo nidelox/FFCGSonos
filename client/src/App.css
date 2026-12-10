@@ -144,6 +144,34 @@
   justify-content: space-between;
 }
 
+.room-controls,
+.room-control {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.room-control {
+  padding: 1rem;
+  border: 1px solid #53565a;
+  border-radius: 0.6rem;
+}
+
+.room-control h3,
+.room-control p {
+  margin: 0;
+}
+
+.room-control input {
+  width: 100%;
+  accent-color: #d8e6d3;
+}
+
+.room-control input:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 3px;
+}
+
 .volume-control p {
   margin: 0;
 }

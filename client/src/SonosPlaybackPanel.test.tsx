@@ -399,4 +399,99 @@ describe('SonosPlaybackPanel', () => {
     expect(screen.getByText('Playback information may be out of date.')).toBeVisible()
     expect(slider).toBeDisabled()
   })
+
+  it('updates room controls from confirmed state without sending slider changes', async () => {
+    let officeVolume = 30
+    let muted = false
+    let roomReads = 0
+    const operations: string[] = []
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const path = String(input)
+      if (path === '/api/sonos/groups') return jsonResponse(groups)
+      if (path.endsWith('/playback')) return jsonResponse(playback)
+      if (path.endsWith('/rooms')) {
+        roomReads++
+        return jsonResponse([
+          { id: 'one', name: 'Office', volume: { volume: officeVolume, muted, fixed: false }, error: null },
+          { id: 'two', name: 'Fixed room', volume: { volume: 20, muted: false, fixed: true }, error: null },
+          { id: 'three', name: 'Unavailable room', volume: null, error: 'Room volume could not be loaded.' },
+        ])
+      }
+      if (path.endsWith('/rooms/one/volume')) {
+        operations.push(path)
+        officeVolume = (JSON.parse(String(init?.body)) as { volume: number }).volume
+        return new Response(null, { status: 204 })
+      }
+      if (path.endsWith('/rooms/one/mute')) {
+        operations.push(path)
+        muted = true
+        return new Response(null, { status: 204 })
+      }
+      throw new Error(`Unexpected request: ${path}`)
+    })
+    render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Room controls' }))
+    expect(await screen.findByText('Room volume could not be loaded.')).toBeVisible()
+    expect(screen.getByText('Volume is fixed for this room.')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Mute Fixed room' })).toBeEnabled()
+    const slider = screen.getByLabelText('Volume: 30')
+    fireEvent.change(slider, { target: { value: '40' } })
+    fireEvent.change(slider, { target: { value: '50' } })
+    expect(operations).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Set Office volume' }))
+    await waitFor(() => expect(screen.getByLabelText('Volume: 50')).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Mute Office' }))
+    expect(await screen.findByRole('button', { name: 'Unmute Office' })).toBeEnabled()
+    expect(operations).toHaveLength(2)
+    expect(roomReads).toBeGreaterThanOrEqual(3)
+  })
+
+  it('refreshes room membership after a failed room command', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    let member = true
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const path = String(input)
+      if (path === '/api/sonos/groups') return jsonResponse(groups)
+      if (path.endsWith('/playback')) return jsonResponse(playback)
+      if (path.endsWith('/rooms')) return jsonResponse(member
+        ? [{ id: 'one', name: 'Office', volume: { volume: 30, muted: false, fixed: false }, error: null }]
+        : [])
+      member = false
+      return jsonResponse({ title: 'The room is no longer in the group.' }, 404)
+    })
+    render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Room controls' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Mute Office' }))
+    expect(await screen.findByText('The room is no longer in the group.')).toBeVisible()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Mute Office' })).not.toBeInTheDocument())
+  })
+
+  it('honors Retry-After after a rate-limited room command', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    let roomReads = 0
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const path = String(input)
+      if (path === '/api/sonos/groups') return jsonResponse(groups)
+      if (path.endsWith('/playback')) return jsonResponse(playback)
+      if (path.endsWith('/rooms')) {
+        roomReads++
+        return jsonResponse([{ id: 'one', name: 'Office', volume: { volume: 30, muted: false, fixed: false }, error: null }])
+      }
+      return new Response(JSON.stringify({ title: 'Too many requests' }), {
+        status: 429, headers: { 'Retry-After': '60' },
+      })
+    })
+    render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    fireEvent.click(screen.getByRole('button', { name: 'Room controls' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    fireEvent.click(screen.getByRole('button', { name: 'Mute Office' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(screen.getByText('Room information may be out of date.')).toBeVisible()
+    await act(async () => { await vi.advanceTimersByTimeAsync(59_999) })
+    expect(roomReads).toBe(1)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(roomReads).toBe(2)
+  })
 })

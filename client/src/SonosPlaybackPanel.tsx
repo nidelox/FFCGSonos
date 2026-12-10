@@ -145,6 +145,7 @@ function parsePlayback(value: unknown): SonosPlayback {
 }
 
 class PlaybackRequestError extends Error {
+  readonly status: number
   readonly stateMayBeStale: boolean
   readonly groups: SonosGroup[] | null
   readonly retryAfterMs: number | null
@@ -154,11 +155,13 @@ class PlaybackRequestError extends Error {
     stateMayBeStale: boolean,
     groups: SonosGroup[] | null,
     retryAfterMs: number | null,
+    status: number,
   ) {
     super(message)
     this.stateMayBeStale = stateMayBeStale
     this.groups = groups
     this.retryAfterMs = retryAfterMs
+    this.status = status
   }
 }
 
@@ -216,6 +219,7 @@ async function apiRequest(
     stateMayBeStale,
     groups,
     parseRetryAfter(response.headers.get('Retry-After')),
+    response.status,
   )
 }
 
@@ -232,6 +236,195 @@ function formatTime(milliseconds: number): string {
     : `${minutes}:${String(seconds % 60).padStart(2, '0')}`
 }
 
+type Room = {
+  id: string
+  name: string
+  volume: { volume: number, muted: boolean, fixed: boolean } | null
+  error: string | null
+}
+
+function parseRooms(value: unknown): Room[] {
+  if (!Array.isArray(value)) throw new Error('The Sonos room response was invalid.')
+  return value.map((room) => {
+    if (!isRecord(room) || typeof room.id !== 'string' || typeof room.name !== 'string'
+      || !isOptionalString(room.error)) {
+      throw new Error('The Sonos room response was invalid.')
+    }
+    if (room.volume === null && typeof room.error === 'string') {
+      return { id: room.id, name: room.name, volume: null, error: room.error }
+    }
+    const volume = room.volume
+    if (!isRecord(volume) || typeof volume.volume !== 'number'
+      || !Number.isInteger(volume.volume) || volume.volume < 0 || volume.volume > 100
+      || typeof volume.muted !== 'boolean' || typeof volume.fixed !== 'boolean') {
+      throw new Error('The Sonos room response was invalid.')
+    }
+    return {
+      id: room.id, name: room.name,
+      volume: { volume: volume.volume, muted: volume.muted, fixed: volume.fixed },
+      error: null,
+    }
+  })
+}
+
+function RoomControls({ groupId, getApiAccessToken, refreshPlayback, onError }: {
+  groupId: string
+  getApiAccessToken: () => Promise<string>
+  refreshPlayback: () => Promise<void>
+  onError: (error: unknown) => void
+}) {
+  const [rooms, setRooms] = useState<Room[]>([])
+  const [drafts, setDrafts] = useState<Record<string, number>>({})
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [stale, setStale] = useState(false)
+  const [error, setError] = useState('')
+  const busyRef = useRef(false)
+  const activeRef = useRef(true)
+  const requestVersion = useRef(0)
+  const retryNotBefore = useRef(0)
+  const path = `/api/sonos/groups/${encodeURIComponent(groupId)}/rooms`
+
+  const loadRooms = useCallback(async (signal?: AbortSignal) => {
+    const version = ++requestVersion.current
+    const result = await apiRequest(path, getApiAccessToken, { signal })
+    const updated = parseRooms(result)
+    if (signal?.aborted || !activeRef.current || version !== requestVersion.current) return
+    setRooms(updated)
+    setDrafts((existing) => Object.fromEntries(
+      Object.entries(existing).filter(([id]) => updated.some((room) => room.id === id && room.volume)),
+    ))
+    setStale(false)
+    setLoading(false)
+  }, [getApiAccessToken, path])
+
+  useEffect(() => {
+    activeRef.current = true
+    const controller = new AbortController()
+    let timer: number | undefined
+    let failures = 0
+    const poll = async () => {
+      let retryAfter = 0
+      if (!busyRef.current && document.visibilityState !== 'hidden' && Date.now() >= retryNotBefore.current) {
+        const version = requestVersion.current + 1
+        try {
+          await loadRooms(controller.signal)
+          if (!controller.signal.aborted && version === requestVersion.current) {
+            failures = 0
+            setError('')
+          }
+        } catch (reason) {
+          if (controller.signal.aborted || isAbortError(reason)) return
+          if (version === requestVersion.current) {
+            console.error('Sonos room state could not be loaded.', reason)
+            setLoading(false)
+            setStale(true)
+            setError(reason instanceof Error ? reason.message : 'Room state could not be loaded.')
+            if (reason instanceof PlaybackRequestError && reason.groups) onError(reason)
+            failures++
+            retryAfter = reason instanceof PlaybackRequestError ? reason.retryAfterMs ?? 0 : 0
+          }
+        }
+      }
+      if (!controller.signal.aborted) {
+        const delay = Math.min(playbackPollIntervalMs * (2 ** failures), maximumPlaybackBackoffMs)
+        timer = window.setTimeout(() => void poll(),
+          Math.max(delay, retryAfter, retryNotBefore.current - Date.now()))
+      }
+    }
+    void poll()
+    return () => {
+      activeRef.current = false
+      controller.abort()
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [loadRooms, onError])
+
+  const changeRoom = async (room: Room, operation: 'volume' | 'mute') => {
+    if (!room.volume || busyRef.current || stale) return
+    busyRef.current = true
+    requestVersion.current++
+    setBusy(true)
+    setError('')
+    try {
+      await apiRequest(`${path}/${encodeURIComponent(room.id)}/${operation}`, getApiAccessToken, {
+        method: 'PUT',
+        body: JSON.stringify(operation === 'volume'
+          ? { volume: drafts[room.id] }
+          : { muted: !room.volume.muted }),
+      })
+      await Promise.all([loadRooms(), refreshPlayback()])
+      if (activeRef.current) {
+        setDrafts((current) => {
+          const next = { ...current }
+          delete next[room.id]
+          return next
+        })
+      }
+    } catch (reason) {
+      if (!activeRef.current) return
+      console.error('Sonos room control could not be confirmed.', reason)
+      setDrafts((current) => {
+        const next = { ...current }
+        delete next[room.id]
+        return next
+      })
+      setError(reason instanceof Error ? reason.message : 'The room change could not be confirmed.')
+      setStale(true)
+      if (reason instanceof PlaybackRequestError && reason.groups) onError(reason)
+      if (reason instanceof PlaybackRequestError && reason.status === 429) {
+        retryNotBefore.current = Date.now() + (reason.retryAfterMs ?? playbackPollIntervalMs * 2)
+        return
+      }
+      try {
+        await loadRooms()
+      } catch (refreshError) {
+        console.error('Sonos room state could not be refreshed.', refreshError)
+        if (refreshError instanceof PlaybackRequestError && refreshError.status === 429) {
+          retryNotBefore.current = Date.now() + (refreshError.retryAfterMs ?? playbackPollIntervalMs * 2)
+        }
+        if (activeRef.current) setStale(true)
+      }
+    } finally {
+      busyRef.current = false
+      if (activeRef.current) setBusy(false)
+    }
+  }
+
+  return (
+    <div className="room-controls" aria-label="Room volume controls">
+      {loading && <p role="status">Loading rooms…</p>}
+      {!loading && rooms.length === 0 && !error && <p>No rooms are available in this group.</p>}
+      {rooms.map((room) => (
+        <div className="room-control" key={room.id}>
+          <h3>{room.name}</h3>
+          {room.volume ? (
+            <>
+              <label htmlFor={`room-volume-${room.id}`}>Volume: {drafts[room.id] ?? room.volume.volume}</label>
+              <input id={`room-volume-${room.id}`} type="range" min="0" max="100"
+                value={drafts[room.id] ?? room.volume.volume}
+                onChange={(event) => setDrafts((current) => ({ ...current, [room.id]: Number(event.target.value) }))}
+                disabled={busy || stale || room.volume.fixed} />
+              {room.volume.fixed && <p>Volume is fixed for this room.</p>}
+              <div className="playback-controls">
+                <button type="button" disabled={busy || stale || room.volume.fixed
+                  || drafts[room.id] === undefined || drafts[room.id] === room.volume.volume}
+                  onClick={() => void changeRoom(room, 'volume')}>Set {room.name} volume</button>
+                <button type="button" disabled={busy || stale}
+                  onClick={() => void changeRoom(room, 'mute')}>
+                  {room.volume.muted ? 'Unmute' : 'Mute'} {room.name}
+                </button>
+              </div>
+            </>
+          ) : <p role="alert">{room.error}</p>}
+        </div>
+      ))}
+      {stale && <p role="status">Room information may be out of date.</p>}
+      {error && <p className="error-message" role="alert">{error}</p>}
+    </div>
+  )
+}
+
 export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: SonosPlaybackPanelProps) {
   const [groups, setGroups] = useState<SonosGroup[]>([])
   const [selectedGroupId, setSelectedGroupId] = useState('')
@@ -239,6 +432,7 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
   const [observedAt, setObservedAt] = useState(0)
   const [clock, setClock] = useState(0)
   const [seekDraft, setSeekDraft] = useState<number | null>(null)
+  const [roomsOpen, setRoomsOpen] = useState(false)
   const [volumeInput, setVolumeInput] = useState(0)
   const [isLoadingGroups, setIsLoadingGroups] = useState(true)
   const [isBusy, setIsBusy] = useState(false)
@@ -362,6 +556,27 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
     setErrorMessage(error instanceof Error ? error.message : fallback)
     setNotice('')
   }, [reconcileGroups])
+
+  const refreshAfterRoomChange = useCallback(async () => {
+    const groupId = selectedGroupRef.current
+    const version = ++playbackRequestVersion.current
+    try {
+      const current = await fetchPlayback(groupId)
+      if (version === playbackRequestVersion.current) {
+        confirmPlayback(current)
+        setIsStale(false)
+      }
+    } catch (error) {
+      if (version === playbackRequestVersion.current) {
+        handlePlaybackError(error, 'Playback information could not be refreshed.')
+      }
+      throw error
+    }
+  }, [confirmPlayback, fetchPlayback, handlePlaybackError])
+
+  const handleRoomError = useCallback((error: unknown) => {
+    handlePlaybackError(error, 'Room information could not be loaded.')
+  }, [handlePlaybackError])
 
   useEffect(() => {
     if (!selectedGroupId || !isPageVisible) return
@@ -704,6 +919,18 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
               </button>
             </div>
             {playback.volumeFixed && <p>Volume is fixed for this group.</p>}
+          </div>
+          <div>
+            <button type="button" aria-expanded={roomsOpen}
+              onClick={() => setRoomsOpen((open) => !open)}>
+              {roomsOpen ? 'Hide room controls' : 'Room controls'}
+            </button>
+            {roomsOpen && (
+              <RoomControls key={selectedGroupId} groupId={selectedGroupId}
+                getApiAccessToken={getApiAccessToken}
+                refreshPlayback={refreshAfterRoomChange}
+                onError={handleRoomError} />
+            )}
           </div>
         </div>
       )}
