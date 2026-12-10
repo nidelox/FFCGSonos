@@ -190,8 +190,11 @@ seek only when the source explicitly supports it; otherwise it is read-only.
 Seek results are refreshed from Sonos, and failures or stale information are
 shown rather than presented as confirmed.
 
-Use **Room controls** to view the rooms in the selected group. Adjust a room's
-slider and select **Set [room] volume** to apply it, or use its mute button.
+Use **Room controls** to view the rooms in the selected group. Drag a room's
+slider and release it to apply the volume (keyboard changes apply on key
+release), or use the round speaker button to mute or unmute it. The group
+volume slider works the same way. Playback controls are round icon buttons for
+previous, play or pause, and next.
 Fixed-volume rooms cannot be adjusted but can still be muted. Unavailable rooms
 show an error; room state is refreshed while the panel is open and the page is
 visible. Group volume and mute remain separate controls.

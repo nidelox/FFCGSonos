@@ -8,6 +8,7 @@ test('room controls show confirmed state, fixed rooms, failures, and changed mem
   let roomReads = 0
   let playbackReads = 0
   const operations: string[] = []
+  const volumes: number[] = []
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname
     if (path === '/api/access/controller') return route.fulfill({ status: 200 })
@@ -32,6 +33,7 @@ test('room controls show confirmed state, fixed rooms, failures, and changed mem
     if (path.endsWith('/rooms/one/volume')) {
       operations.push('volume')
       volume = (route.request().postDataJSON() as { volume: number }).volume
+      volumes.push(volume)
       return route.fulfill({ status: 204 })
     }
     if (path.endsWith('/rooms/one/mute')) {
@@ -50,19 +52,33 @@ test('room controls show confirmed state, fixed rooms, failures, and changed mem
   await expect(page.getByText('Room volume could not be loaded.')).toBeVisible()
   await expect(page.getByText('Volume is fixed for this room.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Mute Fixed room' })).toBeEnabled()
-  const slider = page.getByLabel('Volume: 30')
-  await slider.focus()
-  await page.keyboard.press('ArrowRight')
-  await page.keyboard.press('ArrowRight')
+  const slider = page.locator('#room-volume-one')
+  await expect(slider).toHaveValue('30')
+  await slider.scrollIntoViewIfNeeded()
+  const box = await slider.boundingBox()
+  if (!box) throw new Error('Room slider is not visible')
+  const y = box.y + box.height / 2
+  await page.mouse.move(box.x + box.width * 0.4, y)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.7, y, { steps: 5 })
+  await expect(slider).not.toHaveValue('30')
   expect(operations).toEqual([])
   await page.clock.fastForward(15_000)
   await expect.poll(() => roomReads).toBeGreaterThanOrEqual(2)
-  await expect(page.getByLabel('Volume: 32')).toHaveValue('32')
-  await page.getByRole('button', { name: 'Set Office volume' }).click()
-  await expect(page.getByLabel('Volume: 32')).toBeEnabled()
+  await expect(slider).not.toHaveValue('30')
+  expect(operations).toEqual([])
+  await page.mouse.up()
+  await expect.poll(() => operations).toEqual(['volume'])
+  expect(volumes[0]).toBeGreaterThan(60)
+  await expect(slider).toHaveValue(String(volumes[0]))
+  await slider.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => volumes).toEqual([volumes[0], volumes[0] + 1])
+  await expect(slider).toHaveValue(String(volumes[0] + 1))
+  await expect(slider).toBeFocused()
   await page.getByRole('button', { name: 'Mute Office' }).click()
   await expect(page.getByRole('button', { name: 'Unmute Office' })).toBeVisible()
-  expect(operations).toEqual(['volume', 'mute'])
+  expect(operations).toEqual(['volume', 'volume', 'mute'])
   expect(roomReads).toBeGreaterThanOrEqual(3)
   expect(playbackReads).toBeGreaterThanOrEqual(3)
   present = false

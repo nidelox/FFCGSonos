@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { MutedIcon, NextIcon, PauseIcon, PlayIcon, PreviousIcon, VolumeIcon } from './PlayerIcons'
 
 type SonosGroup = {
   id: string
@@ -282,6 +283,9 @@ function RoomControls({ groupId, getApiAccessToken, refreshPlayback, onError }: 
   const busyRef = useRef(false)
   const activeRef = useRef(true)
   const requestVersion = useRef(0)
+  const roomsRef = useRef<Room[]>([])
+  const pendingVolume = useRef<{ roomId: string, value: number } | null>(null)
+  const lastSentVolume = useRef<{ roomId: string, value: number } | null>(null)
   const retryNotBefore = useRef(0)
   const path = `/api/sonos/groups/${encodeURIComponent(groupId)}/rooms`
 
@@ -291,6 +295,7 @@ function RoomControls({ groupId, getApiAccessToken, refreshPlayback, onError }: 
     const updated = parseRooms(result)
     if (signal?.aborted || !activeRef.current || version !== requestVersion.current) return
     setRooms(updated)
+    roomsRef.current = updated
     setDrafts((existing) => Object.fromEntries(
       Object.entries(existing).filter(([id]) => updated.some((room) => room.id === id && room.volume)),
     ))
@@ -340,7 +345,16 @@ function RoomControls({ groupId, getApiAccessToken, refreshPlayback, onError }: 
     }
   }, [loadRooms, onError])
 
-  const changeRoom = async (room: Room, operation: 'volume' | 'mute') => {
+  const clearDraft = (roomId: string, onlyValue?: number) => {
+    setDrafts((current) => {
+      if (onlyValue !== undefined && current[roomId] !== onlyValue) return current
+      const next = { ...current }
+      delete next[roomId]
+      return next
+    })
+  }
+
+  const changeRoom = async (room: Room, operation: 'volume' | 'mute', volume?: number) => {
     if (!room.volume || busyRef.current || stale) return
     busyRef.current = true
     requestVersion.current++
@@ -350,25 +364,15 @@ function RoomControls({ groupId, getApiAccessToken, refreshPlayback, onError }: 
       await apiRequest(`${path}/${encodeURIComponent(room.id)}/${operation}`, getApiAccessToken, {
         method: 'PUT',
         body: JSON.stringify(operation === 'volume'
-          ? { volume: drafts[room.id] }
+          ? { volume }
           : { muted: !room.volume.muted }),
       })
       await Promise.all([loadRooms(), refreshPlayback()])
-      if (activeRef.current) {
-        setDrafts((current) => {
-          const next = { ...current }
-          delete next[room.id]
-          return next
-        })
-      }
+      if (activeRef.current && operation === 'volume') clearDraft(room.id, volume)
     } catch (reason) {
       if (!activeRef.current) return
       console.error('Sonos room control could not be confirmed.', reason)
-      setDrafts((current) => {
-        const next = { ...current }
-        delete next[room.id]
-        return next
-      })
+      clearDraft(room.id)
       setError(reason instanceof Error ? reason.message : 'The room change could not be confirmed.')
       setStale(true)
       if (reason instanceof PlaybackRequestError && reason.groups) onError(reason)
@@ -391,30 +395,57 @@ function RoomControls({ groupId, getApiAccessToken, refreshPlayback, onError }: 
     }
   }
 
+  const commitRoomVolume = async (roomId: string, value: number) => {
+    const room = roomsRef.current.find((item) => item.id === roomId)
+    if (!room?.volume || room.volume.fixed || stale) return
+    if (busyRef.current) {
+      pendingVolume.current = { roomId, value }
+      return
+    }
+    if (value === room.volume.volume) {
+      clearDraft(roomId)
+      return
+    }
+
+    lastSentVolume.current = { roomId, value }
+    await changeRoom(room, 'volume', value)
+    const pending = pendingVolume.current
+    pendingVolume.current = null
+    const sent = lastSentVolume.current
+    if (pending && activeRef.current && !(pending.roomId === sent?.roomId && pending.value === sent.value)) {
+      await commitRoomVolume(pending.roomId, pending.value)
+    }
+  }
+
   return (
     <div className="room-controls" aria-label="Room volume controls">
       {loading && <p role="status">Loading rooms…</p>}
       {!loading && rooms.length === 0 && !error && <p>No rooms are available in this group.</p>}
       {rooms.map((room) => (
         <div className="room-control" key={room.id}>
-          <h3>{room.name}</h3>
+          <div className="room-control-header">
+            <h3>{room.name}</h3>
+            {room.volume && (
+              <button type="button" className="icon-button small" disabled={busy || stale}
+                aria-label={`${room.volume.muted ? 'Unmute' : 'Mute'} ${room.name}`}
+                onClick={() => void changeRoom(room, 'mute')}>
+                {room.volume.muted ? <MutedIcon /> : <VolumeIcon />}
+              </button>
+            )}
+          </div>
           {room.volume ? (
             <>
               <label htmlFor={`room-volume-${room.id}`}>Volume: {drafts[room.id] ?? room.volume.volume}</label>
               <input id={`room-volume-${room.id}`} type="range" min="0" max="100"
                 value={drafts[room.id] ?? room.volume.volume}
                 onChange={(event) => setDrafts((current) => ({ ...current, [room.id]: Number(event.target.value) }))}
-                disabled={busy || stale || room.volume.fixed} />
+                onPointerUp={(event) => void commitRoomVolume(room.id, Number(event.currentTarget.value))}
+                onClick={(event) => void commitRoomVolume(room.id, Number(event.currentTarget.value))}
+                onKeyUp={(event) => void commitRoomVolume(room.id, Number(event.currentTarget.value))}
+                onBlur={(event) => void commitRoomVolume(room.id, Number(event.currentTarget.value))}
+                onPointerCancel={() => clearDraft(room.id)}
+                disabled={stale || room.volume.fixed} />
               {room.volume.fixed && <p>Volume is fixed for this room.</p>}
-              <div className="playback-controls">
-                <button type="button" disabled={busy || stale || room.volume.fixed
-                  || drafts[room.id] === undefined || drafts[room.id] === room.volume.volume}
-                  onClick={() => void changeRoom(room, 'volume')}>Set {room.name} volume</button>
-                <button type="button" disabled={busy || stale}
-                  onClick={() => void changeRoom(room, 'mute')}>
-                  {room.volume.muted ? 'Unmute' : 'Mute'} {room.name}
-                </button>
-              </div>
             </>
           ) : <p role="alert">{room.error}</p>}
         </div>
@@ -444,6 +475,9 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
   const playbackRequestVersion = useRef(0)
   const isBusyRef = useRef(false)
   const seekDraftRef = useRef<number | null>(null)
+  const volumeDraftActive = useRef(false)
+  const pendingVolume = useRef<number | null>(null)
+  const lastSentVolume = useRef<number | null>(null)
   const seekTrackRef = useRef<{ groupId: string, itemId: string | null } | null>(null)
   const preferenceKey = `sonos.selectedGroup.${accountId}`
   const initialPreference = useRef<string | null | undefined>(undefined)
@@ -462,7 +496,7 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
     setPlayback(confirmed)
     setObservedAt(now)
     setClock(now)
-    setVolumeInput(confirmed.volume)
+    if (!volumeDraftActive.current) setVolumeInput(confirmed.volume)
   }, [])
 
   useEffect(() => {
@@ -643,7 +677,7 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
     action: () => Promise<void>,
     successMessage: string,
   ) => {
-    if (!selectedGroupId) return
+    if (!selectedGroupId) return false
     setIsBusy(true)
     isBusyRef.current = true
     setErrorMessage('')
@@ -653,12 +687,14 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
     try {
       await action()
       const latestPlayback = await fetchPlayback(groupId)
-      if (requestVersion !== playbackRequestVersion.current) return
+      if (requestVersion !== playbackRequestVersion.current) return false
       confirmPlayback(latestPlayback)
       setIsStale(false)
       setNotice(successMessage)
+      return true
     } catch (error) {
       handlePlaybackError(error, 'The command could not be confirmed. Playback information may be stale.')
+      return false
     } finally {
       isBusyRef.current = false
       setIsBusy(false)
@@ -674,14 +710,40 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
       )
     }, successMessage)
 
-  const applyVolume = () =>
+  const applyVolume = (volume: number) =>
     runPlaybackAction(async () => {
       await apiRequest(
         `/api/sonos/groups/${encodeURIComponent(selectedGroupId)}/volume`,
         getApiAccessToken,
-        { method: 'PUT', body: JSON.stringify({ volume: volumeInput }) },
+        { method: 'PUT', body: JSON.stringify({ volume }) },
       )
     }, 'Volume updated.')
+
+  const commitVolume = async (value: number, afterPending = false) => {
+    if (!playback || playback.volumeFixed || isStale) return
+    if (isBusyRef.current) {
+      pendingVolume.current = value
+      return
+    }
+
+    if (!afterPending && value === playback.volume) {
+      volumeDraftActive.current = false
+      setVolumeInput(playback.volume)
+      return
+    }
+
+    lastSentVolume.current = value
+    volumeDraftActive.current = false
+    const succeeded = await applyVolume(value)
+    const pending = pendingVolume.current
+    pendingVolume.current = null
+    if (succeeded && pending !== null && pending !== lastSentVolume.current) {
+      await commitVolume(pending, true)
+    } else {
+      volumeDraftActive.current = false
+      if (!succeeded) setVolumeInput(playback.volume)
+    }
+  }
 
   const toggleMute = () =>
     runPlaybackAction(async () => {
@@ -883,45 +945,56 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
           ) : <p>Playback progress is unavailable.</p>}
 
           <div className="playback-controls" role="group" aria-label="Playback controls">
-            <button type="button" onClick={() => void sendCommand('skip-previous', 'Playback updated.')}
+            <button type="button" className="icon-button" aria-label="Previous"
+              onClick={() => void sendCommand('skip-previous', 'Playback updated.')}
               disabled={!canPlay || playback.canSkipBack === false}>
-              Previous
+              <PreviousIcon />
             </button>
-            <button type="button" onClick={() => void sendCommand(isPlaying ? 'pause' : 'play', 'Playback updated.')}
+            <button type="button" className="icon-button primary" aria-label={isPlaying ? 'Pause' : 'Play'}
+              onClick={() => void sendCommand(isPlaying ? 'pause' : 'play', 'Playback updated.')}
               disabled={!canPlay || (isPlaying && playback.canPause === false)}>
-              {isPlaying ? 'Pause' : 'Play'}
+              {isPlaying ? <PauseIcon /> : <PlayIcon />}
             </button>
-            <button type="button" onClick={() => void sendCommand('skip-next', 'Playback updated.')}
+            <button type="button" className="icon-button" aria-label="Next"
+              onClick={() => void sendCommand('skip-next', 'Playback updated.')}
               disabled={!canPlay || playback.canSkip === false}>
-              Next
+              <NextIcon />
             </button>
           </div>
 
           <div className="volume-control">
             <label htmlFor="sonos-volume">Group volume: {volumeInput}</label>
-            <input
-              id="sonos-volume"
-              type="range"
-              min="0"
-              max="100"
-              step="1"
-              value={volumeInput}
-              onChange={(event) => setVolumeInput(Number(event.target.value))}
-              disabled={isBusy || playback.volumeFixed}
-            />
-            <div className="playback-controls">
-              <button type="button" onClick={() => void applyVolume()}
-                disabled={!canPlay || playback.volumeFixed || volumeInput === playback.volume}>
-                Set volume
+            <div className="volume-row">
+              <button type="button" className="icon-button small" aria-label={playback.muted ? 'Unmute' : 'Mute'}
+                onClick={() => void toggleMute()} disabled={!canPlay}>
+                {playback.muted ? <MutedIcon /> : <VolumeIcon />}
               </button>
-              <button type="button" onClick={() => void toggleMute()} disabled={!canPlay}>
-                {playback.muted ? 'Unmute' : 'Mute'}
-              </button>
+              <input
+                id="sonos-volume"
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                value={volumeInput}
+                onChange={(event) => {
+                  volumeDraftActive.current = true
+                  setVolumeInput(Number(event.target.value))
+                }}
+                onPointerUp={(event) => void commitVolume(Number(event.currentTarget.value))}
+                onClick={(event) => void commitVolume(Number(event.currentTarget.value))}
+                onKeyUp={(event) => void commitVolume(Number(event.currentTarget.value))}
+                onBlur={(event) => void commitVolume(Number(event.currentTarget.value))}
+                onPointerCancel={() => {
+                  volumeDraftActive.current = false
+                  setVolumeInput(playback.volume)
+                }}
+                disabled={playback.volumeFixed}
+              />
             </div>
             {playback.volumeFixed && <p>Volume is fixed for this group.</p>}
           </div>
           <div>
-            <button type="button" aria-expanded={roomsOpen}
+            <button type="button" className="pill-button" aria-expanded={roomsOpen}
               onClick={() => setRoomsOpen((open) => !open)}>
               {roomsOpen ? 'Hide room controls' : 'Room controls'}
             </button>

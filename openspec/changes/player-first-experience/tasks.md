@@ -13,6 +13,7 @@
 - [x] 2.3 Display locally advancing playback progress with accessible conditional seeking and confirmed-state refresh; verify frontend and Playwright tests cover playing, paused, missing metadata, unsupported or unknown seeking, track changes, failed seeks, stale state, and keyboard and touch interactions; commit.
 - [x] 2.4 Add the selected-group room-volume panel while retaining group volume and mute; verify frontend and Playwright tests cover fixed volume, mute, state refresh, membership changes, partial failures, and slider interactions without command flooding; commit.
 - [x] 2.5 Update the user-facing connection and playback documentation for the menu, group selection, progress, and room controls; verify the documented flows match the completed interface; commit.
+- [x] 2.6 Polish the player with round icon playback and mute buttons and apply group and room volume when a slider is released instead of using a button; verify frontend and Playwright tests cover accessible button names, round icon rendering, a single request per drag, keyboard changes, and focus retention; update the documentation; commit.
 
 ## 3. Integration
 

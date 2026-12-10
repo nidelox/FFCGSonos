@@ -206,20 +206,24 @@ describe('SonosPlaybackPanel', () => {
     fireEvent.change(await screen.findByLabelText('Speaker group'), {
       target: { value: 'group-one' },
     })
-    fireEvent.change(await screen.findByLabelText('Group volume: 35'), {
-      target: { value: '64' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Set volume' }))
+    const groupSlider = await screen.findByLabelText('Group volume: 35')
+    fireEvent.change(groupSlider, { target: { value: '50' } })
+    fireEvent.change(groupSlider, { target: { value: '64' } })
+    expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).endsWith('/volume'))).toBe(false)
+    expect(screen.queryByRole('button', { name: 'Set volume' })).not.toBeInTheDocument()
+    fireEvent.pointerUp(groupSlider)
+    fireEvent.click(groupSlider)
 
     expect(await screen.findByLabelText('Group volume: 64')).toHaveValue('64')
     fireEvent.click(screen.getByRole('button', { name: 'Mute' }))
 
     expect(await screen.findByRole('button', { name: 'Unmute' })).toBeInTheDocument()
-    const volumeRequest = vi.mocked(fetch).mock.calls.find(([input]) =>
+    const volumeRequests = vi.mocked(fetch).mock.calls.filter(([input]) =>
       String(input) === '/api/sonos/groups/group-one/volume')
     const muteRequest = vi.mocked(fetch).mock.calls.find(([input]) =>
       String(input) === '/api/sonos/groups/group-one/mute')
-    expect(JSON.parse(String(volumeRequest?.[1]?.body))).toEqual({ volume: 64 })
+    expect(volumeRequests).toHaveLength(1)
+    expect(JSON.parse(String(volumeRequests[0][1]?.body))).toEqual({ volume: 64 })
     expect(JSON.parse(String(muteRequest?.[1]?.body))).toEqual({ muted: true })
   })
 
@@ -438,8 +442,9 @@ describe('SonosPlaybackPanel', () => {
     fireEvent.change(slider, { target: { value: '40' } })
     fireEvent.change(slider, { target: { value: '50' } })
     expect(operations).toEqual([])
-    fireEvent.click(screen.getByRole('button', { name: 'Set Office volume' }))
-    await waitFor(() => expect(screen.getByLabelText('Volume: 50')).toBeEnabled())
+    fireEvent.pointerUp(slider)
+    await waitFor(() => expect(operations).toHaveLength(1))
+    expect(await screen.findByLabelText('Volume: 50')).toHaveValue('50')
     fireEvent.click(screen.getByRole('button', { name: 'Mute Office' }))
     expect(await screen.findByRole('button', { name: 'Unmute Office' })).toBeEnabled()
     expect(operations).toHaveLength(2)

@@ -111,7 +111,88 @@
 .playback-controls {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+}
+
+.icon-button {
+  display: grid;
+  width: 3.25rem;
+  height: 3.25rem;
+  min-height: 0;
+  flex: 0 0 auto;
+  padding: 0;
+  place-items: center;
+  border-radius: 50%;
+  background: #303337;
+  color: #f5f5f4;
+  transition: background 120ms ease, transform 120ms ease;
+}
+
+.icon-button svg {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.icon-button:hover:enabled {
+  background: #464a4d;
+}
+
+.icon-button:active:enabled {
+  transform: scale(0.94);
+}
+
+.icon-button:disabled {
+  cursor: not-allowed;
+}
+
+.icon-button.primary {
+  width: 4.75rem;
+  height: 4.75rem;
+  background: #f5f5f4;
+  color: #17191b;
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 35%);
+}
+
+.icon-button.primary svg {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+.icon-button.primary:hover:enabled {
+  background: #fff;
+}
+
+.icon-button.small {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.icon-button.small svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.pill-button {
+  padding-inline: 1.5rem;
+  border-radius: 999px;
+}
+
+.volume-row,
+.room-control-header {
+  display: flex;
+  align-items: center;
   gap: 0.75rem;
+}
+
+.volume-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.room-control-header {
+  justify-content: space-between;
 }
 
 .volume-control {
