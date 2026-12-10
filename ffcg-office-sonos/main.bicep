@@ -20,6 +20,7 @@ param registryUsername string
 
 @secure()
 @description('GitHub token with read access to the private package.')
+@minLength(1)
 param registryPassword string
 
 @description('Tenant ID for the existing API and SPA registrations.')
@@ -134,7 +135,7 @@ resource app 'Microsoft.App/containerApps@2026-07-01' = {
       containers: [
         {
           name: 'office-sonos'
-          image: bootstrap ? 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest' : image
+          image: bootstrap ? 'mcr.microsoft.com/k8se/quickstart:latest' : image
           resources: {
             cpu: json('0.5')
             memory: '1Gi'

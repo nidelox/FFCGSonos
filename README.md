@@ -259,6 +259,9 @@ authentication and API responses; it does not exercise a live Sonos system.
 
 ## Azure Container Apps prerequisites
 
+For the Azure infrastructure and staged bootstrap procedure, see
+[ffcg-office-sonos](ffcg-office-sonos/README.md).
+
 Configure external ingress on container port `8080`, terminate HTTPS at the
 ingress, and disable insecure HTTP. The image listens on HTTP port `8080`; the
 API enables HTTPS redirection only in Development, so production relies on the
