@@ -1,0 +1,133 @@
+name: Deploy Azure application
+
+on:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Test API
+        run: dotnet test tests/OfficeSonos.Api.Tests/OfficeSonos.Api.Tests.csproj --configuration Release
+      - name: Install frontend dependencies
+        working-directory: client
+        run: npm ci
+      - name: Test, lint, and build frontend
+        working-directory: client
+        env:
+          VITE_ENTRA_TENANT_ID: ${{ vars.ENTRA_TENANT_ID }}
+          VITE_ENTRA_CLIENT_ID: ${{ vars.ENTRA_SPA_CLIENT_ID }}
+          VITE_ENTRA_API_SCOPE: ${{ vars.ENTRA_API_SCOPE }}
+        run: |
+          npm test
+          npm run lint
+          npm run build
+      - name: Validate Bicep
+        run: |
+          az bicep build --file ffcg-office-sonos/main.bicep --stdout > /dev/null
+          az bicep lint --file ffcg-office-sonos/main.bicep
+
+  publish:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.reference.outputs.image }}@${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate image and frontend configuration
+        id: reference
+        env:
+          GHCR_IMAGE: ${{ vars.GHCR_IMAGE }}
+          TENANT_ID: ${{ vars.ENTRA_TENANT_ID }}
+          SPA_CLIENT_ID: ${{ vars.ENTRA_SPA_CLIENT_ID }}
+          API_SCOPE: ${{ vars.ENTRA_API_SCOPE }}
+        run: |
+          set -euo pipefail
+          [[ "$GHCR_IMAGE" =~ ^ghcr\.io/[a-z0-9][a-z0-9._/-]*$ ]]
+          [[ -n "$TENANT_ID" && -n "$SPA_CLIENT_ID" && -n "$API_SCOPE" ]]
+          echo "image=$GHCR_IMAGE" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and publish image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.reference.outputs.image }}:${{ github.sha }}
+          build-args: |
+            VITE_ENTRA_TENANT_ID=${{ vars.ENTRA_TENANT_ID }}
+            VITE_ENTRA_CLIENT_ID=${{ vars.ENTRA_SPA_CLIENT_ID }}
+            VITE_ENTRA_API_SCOPE=${{ vars.ENTRA_API_SCOPE }}
+
+  deploy:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: office-sonos-azure-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip superseded commits
+        id: current
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          head_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)"
+          if [[ "$head_sha" == "$GITHUB_SHA" ]]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'deploy=false' >> "$GITHUB_OUTPUT"
+            echo 'A newer master commit superseded this release.'
+          fi
+      - uses: azure/login@v2
+        if: steps.current.outputs.deploy == 'true'
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy immutable image
+        if: steps.current.outputs.deploy == 'true'
+        env:
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          OFFICE_SONOS_ENVIRONMENT: ${{ vars.OFFICE_SONOS_ENVIRONMENT }}
+          OFFICE_SONOS_BOOTSTRAP: 'false'
+          OFFICE_SONOS_IMAGE: ${{ needs.publish.outputs.image }}
+          GHCR_USERNAME: ${{ vars.GHCR_USERNAME }}
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          ENTRA_TENANT_ID: ${{ vars.ENTRA_TENANT_ID }}
+          ENTRA_API_CLIENT_ID: ${{ vars.ENTRA_API_CLIENT_ID }}
+          ENTRA_API_AUDIENCE: ${{ vars.ENTRA_API_AUDIENCE }}
+          SONOS_CLIENT_ID: ${{ vars.SONOS_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          [[ -n "$AZURE_RESOURCE_GROUP" && -n "$GHCR_PULL_TOKEN" ]]
+          az deployment group create \
+            --name "office-sonos-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --parameters ffcg-office-sonos/main.bicepparam \
+            --query properties.outputs --output json --only-show-errors

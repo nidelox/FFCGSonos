@@ -133,3 +133,12 @@ incremental deployments. Never use `bootstrap=true` to retry a real release.
 For rollback, redeploy a previously published digest with `bootstrap=false`
 and the same configuration; do not delete the vault or storage. Keep old key
 versions enabled.
+
+## Automated releases
+
+After bootstrap, the GitHub Actions workflow builds and publishes the image
+for each push to `master`, then deploys its immutable digest. It requires the
+repository variables and federated Azure identity described by the deployment
+configuration; releases fail until those prerequisites are configured.
+Superseded commits are skipped before deployment, and deployment jobs are
+serialized.
