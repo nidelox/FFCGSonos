@@ -1,0 +1,19 @@
+# Tasks
+
+## 1. Sonos API extensions
+
+- [ ] 1.1 Preserve named logical players from household group discovery and expose selected-group room state; verify client and controller tests cover bonded players, group membership, missing data, partial failures, and foreign targets; commit.
+- [ ] 1.2 Add controller-authorized room volume and mute operations with current group membership validation and fixed-volume handling; verify API tests cover valid and invalid values, role restrictions, out-of-group players, changed membership, and Sonos failures; commit.
+- [ ] 1.3 Expose `canSeek` and optional `itemId` and add a validated group seek operation; verify client and API tests cover request payloads, group and role restrictions, invalid positions, track changes, and unsupported or failed commands; commit.
+
+## 2. Player-first experience
+
+- [ ] 2.1 Replace the stacked authorized view with a responsive dark player shell and accessible menu; set up Playwright with deterministic authentication and API fixtures, and verify frontend and Playwright tests cover sign-out, connection access, controller and administrator-only roles, and OAuth callback, household selection, and recovery states when the menu is closed; commit.
+- [ ] 2.2 Restore the signed-in user's selected group and handle sole, multiple, vanished, and absent groups; verify frontend and Playwright tests cover storage failures, account changes, and no playback command on selection; commit.
+- [ ] 2.3 Display locally advancing playback progress with accessible conditional seeking and confirmed-state refresh; verify frontend and Playwright tests cover playing, paused, missing metadata, unsupported or unknown seeking, track changes, failed seeks, stale state, and keyboard and touch interactions; commit.
+- [ ] 2.4 Add the selected-group room-volume panel while retaining group volume and mute; verify frontend and Playwright tests cover fixed volume, mute, state refresh, membership changes, partial failures, and slider interactions without command flooding; commit.
+- [ ] 2.5 Update the user-facing connection and playback documentation for the menu, group selection, progress, and room controls; verify the documented flows match the completed interface; commit.
+
+## 3. Integration
+
+- [ ] 3.1 Run the affected API tests, frontend and Playwright tests, lint, and production build; verify the player and connection recovery flows at mobile and desktop sizes, including keyboard navigation, and document any unavailable live-Sonos verification; commit.
