@@ -104,6 +104,85 @@ public sealed class SonosPlaybackControllerTests
     }
 
     [Fact]
+    public async Task RoomCommandsValidateMembershipAndVolume()
+    {
+        var playbackClient = new FakeSonosPlaybackClient();
+        using var factory = CreateFactory(playbackClient);
+        using var client = CreateClient(factory, "Sonos.Controller");
+
+        var volume = await client.PutAsJsonAsync(
+            "/api/sonos/groups/group-one/rooms/player-one/volume", new SetSonosGroupVolumeRequest(50));
+        var mute = await client.PutAsJsonAsync(
+            "/api/sonos/groups/group-one/rooms/player-one/mute", new SetSonosGroupMuteRequest(true));
+        var foreign = await client.PutAsJsonAsync(
+            "/api/sonos/groups/group-one/rooms/player-two/mute", new SetSonosGroupMuteRequest(true));
+        var invalid = await client.PutAsJsonAsync(
+            "/api/sonos/groups/group-one/rooms/player-one/volume", new SetSonosGroupVolumeRequest(101));
+
+        Assert.Equal(HttpStatusCode.NoContent, volume.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, mute.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.Equal(["room-volume:player-one:50", "room-mute:player-one:True"], playbackClient.Operations);
+    }
+
+    [Fact]
+    public async Task FixedRoomRejectsVolumeButAllowsMute()
+    {
+        var playbackClient = new FakeSonosPlaybackClient { FixedRoomVolume = true };
+        using var factory = CreateFactory(playbackClient);
+        using var client = CreateClient(factory, "Sonos.Controller");
+
+        var volume = await client.PutAsJsonAsync(
+            "/api/sonos/groups/group-one/rooms/player-one/volume", new SetSonosGroupVolumeRequest(50));
+        var mute = await client.PutAsJsonAsync(
+            "/api/sonos/groups/group-one/rooms/player-one/mute", new SetSonosGroupMuteRequest(true));
+
+        Assert.Equal(HttpStatusCode.Conflict, volume.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, mute.StatusCode);
+        Assert.Equal(["room-mute:player-one:True"], playbackClient.Operations);
+    }
+
+    [Fact]
+    public async Task RoomCommandFailureAndUnauthorizedAccessAreReported()
+    {
+        var playbackClient = new FakeSonosPlaybackClient
+        {
+            CommandFailure = new SonosControlApiException(HttpStatusCode.Gone),
+        };
+        using var factory = CreateFactory(playbackClient);
+        using var client = CreateClient(factory, "Sonos.Controller");
+        using var administrator = CreateClient(factory, "Sonos.Administrator");
+
+        var changed = await client.PutAsJsonAsync(
+            "/api/sonos/groups/group-one/rooms/player-one/mute", new SetSonosGroupMuteRequest(true));
+        var forbidden = await administrator.PutAsJsonAsync(
+            "/api/sonos/groups/group-one/rooms/player-one/mute", new SetSonosGroupMuteRequest(true));
+
+        Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
+        Assert.Equal(2, playbackClient.GroupListRequests);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        Assert.Empty(playbackClient.Operations);
+    }
+
+    [Fact]
+    public async Task RoomCommandsRecheckMembershipAfterGroupChanges()
+    {
+        var playbackClient = new FakeSonosPlaybackClient();
+        using var factory = CreateFactory(playbackClient);
+        using var client = CreateClient(factory, "Sonos.Controller");
+        var initial = await client.GetAsync("/api/sonos/groups/group-one/rooms");
+        playbackClient.RemoveRoom = true;
+
+        var response = await client.PutAsJsonAsync(
+            "/api/sonos/groups/group-one/rooms/player-one/mute", new SetSonosGroupMuteRequest(true));
+
+        Assert.Equal(HttpStatusCode.OK, initial.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Empty(playbackClient.Operations);
+    }
+
+    [Fact]
     public async Task AdministratorAndUnassignedUsersCannotUsePlaybackEndpoints()
     {
         var playbackClient = new FakeSonosPlaybackClient();
@@ -275,6 +354,8 @@ public sealed class SonosPlaybackControllerTests
         public Exception? RoomFailure { get; set; }
         public string? FailedRoomId { get; set; }
         public bool ExtraRoom { get; set; }
+        public bool FixedRoomVolume { get; set; }
+        public bool RemoveRoom { get; set; }
         public bool OmitRoomNames { get; set; }
         public List<string> RoomReads { get; } = [];
         public List<string> Operations { get; } = [];
@@ -290,7 +371,7 @@ public sealed class SonosPlaybackControllerTests
                 ? Task.FromResult<IReadOnlyList<SonosGroup>>(
                     [
                         new SonosGroup("group-one", "Office", "PLAYBACK_STATE_PLAYING",
-                            ExtraRoom ? ["player-one", "player-three"] : ["player-one"],
+                            RemoveRoom ? [] : ExtraRoom ? ["player-one", "player-three"] : ["player-one"],
                             OmitRoomNames ? [] : ExtraRoom
                                 ? [new SonosPlayer("player-one", "Office"), new SonosPlayer("player-three", "Lounge")]
                                 : [new SonosPlayer("player-one", "Office")]),
@@ -307,9 +388,17 @@ public sealed class SonosPlaybackControllerTests
         {
             RoomReads.Add(playerId);
             return RoomFailure is null || (FailedRoomId is not null && FailedRoomId != playerId)
-                ? Task.FromResult(new SonosPlayerVolume(40, false, false))
+                ? Task.FromResult(new SonosPlayerVolume(40, false, FixedRoomVolume))
                 : Task.FromException<SonosPlayerVolume>(RoomFailure);
         }
+
+        public Task SetPlayerVolumeAsync(
+            string accessToken, string playerId, int volume, CancellationToken cancellationToken) =>
+            RecordOperationAsync("room-volume", $"{playerId}:{volume}");
+
+        public Task SetPlayerMuteAsync(
+            string accessToken, string playerId, bool muted, CancellationToken cancellationToken) =>
+            RecordOperationAsync("room-mute", $"{playerId}:{muted}");
 
         public Task<SonosPlaybackData> GetPlaybackAsync(
             string accessToken,

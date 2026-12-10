@@ -227,6 +227,99 @@ public sealed class SonosPlaybackController(
             cancellationToken);
     }
 
+    /// <summary>Sets the volume of a room in the selected office group.</summary>
+    [HttpPut("groups/{groupId}/rooms/{playerId}/volume")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> SetRoomVolume(
+        string groupId,
+        string playerId,
+        [FromBody] SetSonosGroupVolumeRequest request,
+        CancellationToken cancellationToken) =>
+        ExecuteForRoomAsync(groupId, playerId, async connection =>
+        {
+            var state = await playbackClient.GetPlayerVolumeAsync(
+                connection.Tokens.AccessToken, playerId, cancellationToken);
+            if (state.Fixed)
+            {
+                return Problem(
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "The room volume is fixed.");
+            }
+
+            await playbackClient.SetPlayerVolumeAsync(
+                connection.Tokens.AccessToken, playerId, request.Volume!.Value, cancellationToken);
+            return NoContent();
+        }, cancellationToken);
+
+    /// <summary>Sets the mute state of a room in the selected office group.</summary>
+    [HttpPut("groups/{groupId}/rooms/{playerId}/mute")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> SetRoomMute(
+        string groupId,
+        string playerId,
+        [FromBody] SetSonosGroupMuteRequest request,
+        CancellationToken cancellationToken) =>
+        ExecuteForRoomAsync(groupId, playerId, async connection =>
+        {
+            await playbackClient.SetPlayerMuteAsync(
+                connection.Tokens.AccessToken, playerId, request.Muted!.Value, cancellationToken);
+            return NoContent();
+        }, cancellationToken);
+
+    private Task<IActionResult> ExecuteForRoomAsync(
+        string groupId,
+        string playerId,
+        Func<OfficeSonosConnection, Task<IActionResult>> operation,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(groupId) || string.IsNullOrWhiteSpace(playerId))
+        {
+            return Task.FromResult<IActionResult>(Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "A Sonos group and room ID are required."));
+        }
+
+        return ExecuteWithConnectionAsync(async connection =>
+        {
+            var groups = await playbackClient.GetGroupsAsync(
+                connection.Tokens.AccessToken, connection.HouseholdId, cancellationToken);
+            var group = groups.FirstOrDefault(item => item.Id == groupId);
+            if (group is null)
+            {
+                return GroupUnavailable(groups);
+            }
+
+            if (!group.PlayerIds.Contains(playerId, StringComparer.Ordinal))
+            {
+                return Problem(
+                    statusCode: StatusCodes.Status404NotFound,
+                    title: "The room is not in the selected Sonos group.");
+            }
+
+            try
+            {
+                return await operation(connection);
+            }
+            catch (SonosControlApiException exception) when (
+                exception.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+            {
+                logger.LogInformation("Sonos room or group changed during a room command.");
+                var refreshedGroups = await playbackClient.GetGroupsAsync(
+                    connection.Tokens.AccessToken, connection.HouseholdId, cancellationToken);
+                if (!refreshedGroups.Any(item => item.Id == groupId))
+                {
+                    return GroupUnavailable(refreshedGroups);
+                }
+
+                return Problem(
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "Sonos room information changed. Refresh the room list.");
+            }
+        }, cancellationToken);
+    }
+
     private Task<IActionResult> ExecuteForGroupAsync(
         string groupId,
         Func<OfficeSonosConnection, string, Task<IActionResult>> operation,

@@ -471,6 +471,14 @@ public sealed class SonosHouseholdSelectionTests
             Task.FromException<SonosPlayerVolume>(
                 new NotSupportedException("Room volume is not used by this test client."));
 
+        public Task SetPlayerVolumeAsync(
+            string accessToken, string playerId, int volume, CancellationToken cancellationToken) =>
+            Task.FromException(new NotSupportedException("Room volume is not used by this test client."));
+
+        public Task SetPlayerMuteAsync(
+            string accessToken, string playerId, bool muted, CancellationToken cancellationToken) =>
+            Task.FromException(new NotSupportedException("Room mute is not used by this test client."));
+
         public Task SetGroupMuteAsync(
             string accessToken,
             string groupId,

@@ -114,13 +114,21 @@ public sealed class SonosPlaybackClientTests
 
         await client.SetGroupVolumeAsync("token", "group-one", 100, CancellationToken.None);
         await client.SetGroupMuteAsync("token", "group-one", true, CancellationToken.None);
+        await client.SetPlayerVolumeAsync("token", "player-one", 25, CancellationToken.None);
+        await client.SetPlayerMuteAsync("token", "player-one", true, CancellationToken.None);
         await client.PlayAsync("token", "group-one", CancellationToken.None);
         await client.PauseAsync("token", "group-one", CancellationToken.None);
         await client.SkipToNextTrackAsync("token", "group-one", CancellationToken.None);
         await client.SkipToPreviousTrackAsync("token", "group-one", CancellationToken.None);
 
         var capturedRequests = requests.ToArray();
-        Assert.Equal(6, capturedRequests.Length);
+        Assert.Equal(8, capturedRequests.Length);
+        Assert.Contains(capturedRequests, request =>
+            request.Uri.EndsWith("/players/player-one/playerVolume", StringComparison.Ordinal)
+            && request.Body == """{"volume":25}""");
+        Assert.Contains(capturedRequests, request =>
+            request.Uri.EndsWith("/players/player-one/playerVolume/mute", StringComparison.Ordinal)
+            && request.Body == """{"muted":true}""");
         Assert.Contains(capturedRequests, request =>
             request.Uri.EndsWith("/groups/group-one/groupVolume", StringComparison.Ordinal)
             && request.Body == """{"volume":100}""");

@@ -56,6 +56,18 @@ public interface ISonosPlaybackClient
         string playerId,
         CancellationToken cancellationToken);
 
+    Task SetPlayerVolumeAsync(
+        string accessToken,
+        string playerId,
+        int volume,
+        CancellationToken cancellationToken);
+
+    Task SetPlayerMuteAsync(
+        string accessToken,
+        string playerId,
+        bool muted,
+        CancellationToken cancellationToken);
+
     Task SetGroupVolumeAsync(
         string accessToken,
         string groupId,
@@ -198,6 +210,28 @@ public sealed class SonosPlaybackClient(HttpClient httpClient) : ISonosPlaybackC
             accessToken,
             CreateUri("groups", groupId, "groupVolume"),
             new { volume },
+            cancellationToken);
+
+    public Task SetPlayerVolumeAsync(
+        string accessToken,
+        string playerId,
+        int volume,
+        CancellationToken cancellationToken) =>
+        SendCommandAsync(
+            accessToken,
+            CreateUri("players", playerId, "playerVolume"),
+            new { volume },
+            cancellationToken);
+
+    public Task SetPlayerMuteAsync(
+        string accessToken,
+        string playerId,
+        bool muted,
+        CancellationToken cancellationToken) =>
+        SendCommandAsync(
+            accessToken,
+            CreateUri("players", playerId, "playerVolume", "mute"),
+            new { muted },
             cancellationToken);
 
     public Task SetGroupMuteAsync(

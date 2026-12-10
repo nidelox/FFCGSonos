@@ -11,3 +11,19 @@ Accept: application/json
 ### Get rooms in an office group
 GET {{OfficeSonos.Api_HostAddress}}/api/sonos/groups/{{groupId}}/rooms
 Authorization: Bearer {{accessToken}}
+
+@playerId = replace-with-office-player-id
+
+### Set a room's volume
+PUT {{OfficeSonos.Api_HostAddress}}/api/sonos/groups/{{groupId}}/rooms/{{playerId}}/volume
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{"volume": 30}
+
+### Mute a room
+PUT {{OfficeSonos.Api_HostAddress}}/api/sonos/groups/{{groupId}}/rooms/{{playerId}}/mute
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{"muted": true}
