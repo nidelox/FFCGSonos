@@ -37,7 +37,9 @@ public sealed record SonosPlaybackData(
     string? StreamInfo,
     int Volume,
     bool Muted,
-    bool VolumeFixed);
+    bool VolumeFixed,
+    bool? CanSeek = null,
+    string? ItemId = null);
 
 public interface ISonosPlaybackClient
 {
@@ -66,6 +68,13 @@ public interface ISonosPlaybackClient
         string accessToken,
         string playerId,
         bool muted,
+        CancellationToken cancellationToken);
+
+    Task SeekAsync(
+        string accessToken,
+        string groupId,
+        int positionMillis,
+        string? itemId,
         CancellationToken cancellationToken);
 
     Task SetGroupVolumeAsync(
@@ -198,8 +207,22 @@ public sealed class SonosPlaybackClient(HttpClient httpClient) : ISonosPlaybackC
             metadata.StreamInfo,
             volume.Volume.Value,
             volume.Muted.Value,
-            volume.Fixed.Value);
+            volume.Fixed.Value,
+            playback.AvailablePlaybackActions?.CanSeek,
+            playback.ItemId);
     }
+
+    public Task SeekAsync(
+        string accessToken,
+        string groupId,
+        int positionMillis,
+        string? itemId,
+        CancellationToken cancellationToken) =>
+        SendCommandAsync(
+            accessToken,
+            CreateUri("groups", groupId, "playback", "seek"),
+            itemId is null ? new { positionMillis } : (object)new { positionMillis, itemId },
+            cancellationToken);
 
     public Task SetGroupVolumeAsync(
         string accessToken,
@@ -350,12 +373,14 @@ public sealed class SonosPlaybackClient(HttpClient httpClient) : ISonosPlaybackC
     private sealed record PlaybackStatusResponse(
         [property: JsonPropertyName("playbackState")] string? PlaybackState,
         [property: JsonPropertyName("positionMillis")] long? PositionMillis,
+        [property: JsonPropertyName("itemId")] string? ItemId,
         [property: JsonPropertyName("availablePlaybackActions")] AvailablePlaybackActionsResponse? AvailablePlaybackActions);
 
     private sealed record AvailablePlaybackActionsResponse(
         [property: JsonPropertyName("canSkip")] bool? CanSkip,
         [property: JsonPropertyName("canSkipBack")] bool? CanSkipBack,
-        [property: JsonPropertyName("canPause")] bool? CanPause);
+        [property: JsonPropertyName("canPause")] bool? CanPause,
+        [property: JsonPropertyName("canSeek")] bool? CanSeek);
 
     private sealed record MetadataStatusResponse(
         [property: JsonPropertyName("container")] ContainerResponse? Container,

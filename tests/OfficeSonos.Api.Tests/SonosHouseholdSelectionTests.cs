@@ -479,6 +479,10 @@ public sealed class SonosHouseholdSelectionTests
             string accessToken, string playerId, bool muted, CancellationToken cancellationToken) =>
             Task.FromException(new NotSupportedException("Room mute is not used by this test client."));
 
+        public Task SeekAsync(
+            string accessToken, string groupId, int positionMillis, string? itemId, CancellationToken cancellationToken) =>
+            Task.FromException(new NotSupportedException("Seeking is not used by this test client."));
+
         public Task SetGroupMuteAsync(
             string accessToken,
             string groupId,

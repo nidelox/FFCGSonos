@@ -4,7 +4,7 @@
 
 - [x] 1.1 Preserve named logical players from household group discovery and expose selected-group room state; verify client and controller tests cover bonded players, group membership, missing data, partial failures, and foreign targets; commit.
 - [x] 1.2 Add controller-authorized room volume and mute operations with current group membership validation and fixed-volume handling; verify API tests cover valid and invalid values, role restrictions, out-of-group players, changed membership, and Sonos failures; commit.
-- [ ] 1.3 Expose `canSeek` and optional `itemId` and add a validated group seek operation; verify client and API tests cover request payloads, group and role restrictions, invalid positions, track changes, and unsupported or failed commands; commit.
+- [x] 1.3 Expose `canSeek` and optional `itemId` and add a validated group seek operation; verify client and API tests cover request payloads, group and role restrictions, invalid positions, track changes, and unsupported or failed commands; commit.
 
 ## 2. Player-first experience
 

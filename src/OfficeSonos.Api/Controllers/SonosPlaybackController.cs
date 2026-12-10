@@ -173,6 +173,52 @@ public sealed class SonosPlaybackController(
             cancellationToken);
     }
 
+    /// <summary>Seeks within the current track of an office group.</summary>
+    [HttpPost("groups/{groupId}/seek")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public Task<IActionResult> Seek(
+        string groupId,
+        [FromBody] SeekSonosPlaybackRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(groupId))
+        {
+            return Task.FromResult<IActionResult>(Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "A Sonos group ID is required."));
+        }
+
+        return ExecuteForGroupAsync(groupId, async (connection, selectedGroupId) =>
+        {
+            var playback = await playbackClient.GetPlaybackAsync(
+                connection.Tokens.AccessToken, selectedGroupId, cancellationToken);
+            if (playback.CanSeek != true || playback.PositionMillis is null or < 0
+                || playback.CurrentItem?.DurationMillis is null or <= 0
+                || request.PositionMillis > playback.CurrentItem.DurationMillis)
+            {
+                return Problem(
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "Seeking is unavailable for the current playback.");
+            }
+
+            if (request.ItemId is not null && request.ItemId != playback.ItemId)
+            {
+                return Problem(
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "The current track changed before seeking.");
+            }
+
+            await playbackClient.SeekAsync(
+                connection.Tokens.AccessToken,
+                selectedGroupId,
+                request.PositionMillis!.Value,
+                request.ItemId ?? playback.ItemId,
+                cancellationToken);
+            return NoContent();
+        }, cancellationToken);
+    }
+
     [HttpPut("groups/{groupId}/volume")]
     public Task<IActionResult> SetGroupVolume(
         string groupId,
@@ -495,3 +541,11 @@ public sealed record SonosRoomResponse(
     string Name,
     SonosPlayerVolume? Volume,
     string? Error);
+
+/// <summary>Specifies the position and optional track identity for a seek.</summary>
+public sealed record SeekSonosPlaybackRequest(
+    [Required]
+    [Range(0, int.MaxValue)]
+    int? PositionMillis,
+    [StringLength(128, MinimumLength = 1)]
+    string? ItemId);

@@ -27,3 +27,10 @@ Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 {"muted": true}
+
+### Seek within the current track
+POST {{OfficeSonos.Api_HostAddress}}/api/sonos/groups/{{groupId}}/seek
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{"positionMillis": 30000}

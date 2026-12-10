@@ -166,6 +166,49 @@ public sealed class SonosPlaybackControllerTests
     }
 
     [Fact]
+    public async Task SeekValidatesTrackCapabilityAndPosition()
+    {
+        var playbackClient = new FakeSonosPlaybackClient { SeekAllowed = true, CurrentItemId = "track-one" };
+        using var factory = CreateFactory(playbackClient);
+        using var client = CreateClient(factory, "Sonos.Controller");
+        using var administrator = CreateClient(factory, "Sonos.Administrator");
+
+        var success = await client.PostAsJsonAsync(
+            "/api/sonos/groups/group-one/seek", new SeekSonosPlaybackRequest(5000, "track-one"));
+        var changed = await client.PostAsJsonAsync(
+            "/api/sonos/groups/group-one/seek", new SeekSonosPlaybackRequest(5000, "old-track"));
+        var negative = await client.PostAsJsonAsync(
+            "/api/sonos/groups/group-one/seek", new SeekSonosPlaybackRequest(-1, "track-one"));
+        var tooLong = await client.PostAsJsonAsync(
+            "/api/sonos/groups/group-one/seek", new SeekSonosPlaybackRequest(120001, "track-one"));
+        var foreign = await client.PostAsJsonAsync(
+            "/api/sonos/groups/foreign/seek", new SeekSonosPlaybackRequest(5000, "track-one"));
+        var forbidden = await administrator.PostAsJsonAsync(
+            "/api/sonos/groups/group-one/seek", new SeekSonosPlaybackRequest(5000, "track-one"));
+        playbackClient.SeekAllowed = false;
+        var unsupported = await client.PostAsJsonAsync(
+            "/api/sonos/groups/group-one/seek", new SeekSonosPlaybackRequest(5000, "track-one"));
+        playbackClient.SeekAllowed = null;
+        var unknown = await client.PostAsJsonAsync(
+            "/api/sonos/groups/group-one/seek", new SeekSonosPlaybackRequest(5000, "track-one"));
+        playbackClient.SeekAllowed = true;
+        playbackClient.CommandFailure = new SonosControlApiException(HttpStatusCode.BadRequest);
+        var rejected = await client.PostAsJsonAsync(
+            "/api/sonos/groups/group-one/seek", new SeekSonosPlaybackRequest(5000, "track-one"));
+
+        Assert.Equal(HttpStatusCode.NoContent, success.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, negative.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, tooLong.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, unsupported.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, unknown.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+        Assert.Equal(["seek:group-one:5000:track-one"], playbackClient.Operations);
+    }
+
+    [Fact]
     public async Task RoomCommandsRecheckMembershipAfterGroupChanges()
     {
         var playbackClient = new FakeSonosPlaybackClient();
@@ -356,6 +399,8 @@ public sealed class SonosPlaybackControllerTests
         public bool ExtraRoom { get; set; }
         public bool FixedRoomVolume { get; set; }
         public bool RemoveRoom { get; set; }
+        public bool? SeekAllowed { get; set; }
+        public string? CurrentItemId { get; set; }
         public bool OmitRoomNames { get; set; }
         public List<string> RoomReads { get; } = [];
         public List<string> Operations { get; } = [];
@@ -400,6 +445,10 @@ public sealed class SonosPlaybackControllerTests
             string accessToken, string playerId, bool muted, CancellationToken cancellationToken) =>
             RecordOperationAsync("room-mute", $"{playerId}:{muted}");
 
+        public Task SeekAsync(
+            string accessToken, string groupId, int positionMillis, string? itemId, CancellationToken cancellationToken) =>
+            RecordOperationAsync("seek", $"{groupId}:{positionMillis}:{itemId}");
+
         public Task<SonosPlaybackData> GetPlaybackAsync(
             string accessToken,
             string groupId,
@@ -418,11 +467,13 @@ public sealed class SonosPlaybackControllerTests
                 true,
                 false,
                 true,
-                null,
+                new SonosCurrentItem("Track", null, null, null, null, 120000),
                 null,
                 40,
                 false,
-                false));
+                false,
+                SeekAllowed,
+                CurrentItemId));
         }
 
         public Task SetGroupVolumeAsync(

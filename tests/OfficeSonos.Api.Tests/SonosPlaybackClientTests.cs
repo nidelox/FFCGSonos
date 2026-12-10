@@ -70,7 +70,7 @@ public sealed class SonosPlaybackClientTests
             var response = request.RequestUri!.AbsolutePath switch
             {
                 "/control/api/v1/groups/group-one/playback" =>
-                    """{"playbackState":"PLAYBACK_STATE_PLAYING","positionMillis":1000,"availablePlaybackActions":{"canSkip":true,"canSkipBack":false,"canPause":true}}""",
+                    """{"playbackState":"PLAYBACK_STATE_PLAYING","positionMillis":1000,"itemId":"track-one","availablePlaybackActions":{"canSkip":true,"canSkipBack":false,"canPause":true,"canSeek":true}}""",
                 "/control/api/v1/groups/group-one/playbackMetadata" =>
                     """{"container":{"name":"Office Playlist","service":{"name":"Music Service"}},"currentItem":{"track":{"name":"Track","artist":{"name":"Artist"},"album":{"name":"Album","imageUrl":"https://images.example/album.jpg"},"durationMillis":120000}}}""",
                 "/control/api/v1/groups/group-one/groupVolume" =>
@@ -92,6 +92,8 @@ public sealed class SonosPlaybackClientTests
         Assert.Equal("PLAYBACK_STATE_PLAYING", playback.PlaybackState);
         Assert.True(playback.CanSkip);
         Assert.False(playback.CanSkipBack);
+        Assert.True(playback.CanSeek);
+        Assert.Equal("track-one", playback.ItemId);
         Assert.Equal("Track", playback.CurrentItem!.Title);
         Assert.Equal("Artist", playback.CurrentItem.Artist);
         Assert.Equal("Album", playback.CurrentItem.Album);
@@ -116,13 +118,21 @@ public sealed class SonosPlaybackClientTests
         await client.SetGroupMuteAsync("token", "group-one", true, CancellationToken.None);
         await client.SetPlayerVolumeAsync("token", "player-one", 25, CancellationToken.None);
         await client.SetPlayerMuteAsync("token", "player-one", true, CancellationToken.None);
+        await client.SeekAsync("token", "group-one", 30000, "track-one", CancellationToken.None);
+        await client.SeekAsync("token", "group-one", 15000, null, CancellationToken.None);
         await client.PlayAsync("token", "group-one", CancellationToken.None);
         await client.PauseAsync("token", "group-one", CancellationToken.None);
         await client.SkipToNextTrackAsync("token", "group-one", CancellationToken.None);
         await client.SkipToPreviousTrackAsync("token", "group-one", CancellationToken.None);
 
         var capturedRequests = requests.ToArray();
-        Assert.Equal(8, capturedRequests.Length);
+        Assert.Equal(10, capturedRequests.Length);
+        Assert.Contains(capturedRequests, request =>
+            request.Uri.EndsWith("/groups/group-one/playback/seek", StringComparison.Ordinal)
+            && request.Body == """{"positionMillis":30000,"itemId":"track-one"}""");
+        Assert.Contains(capturedRequests, request =>
+            request.Uri.EndsWith("/groups/group-one/playback/seek", StringComparison.Ordinal)
+            && request.Body == """{"positionMillis":15000}""");
         Assert.Contains(capturedRequests, request =>
             request.Uri.EndsWith("/players/player-one/playerVolume", StringComparison.Ordinal)
             && request.Body == """{"volume":25}""");
