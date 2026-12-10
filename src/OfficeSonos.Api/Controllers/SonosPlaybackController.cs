@@ -46,6 +46,92 @@ public sealed class SonosPlaybackController(
             cancellationToken);
     }
 
+    /// <summary>Gets the logical rooms and their volume states for an office group.</summary>
+    [HttpGet("groups/{groupId}/rooms")]
+    [ProducesResponseType(typeof(IReadOnlyList<SonosRoomResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> GetRooms(string groupId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(groupId))
+        {
+            return Task.FromResult<IActionResult>(Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "A Sonos group ID is required."));
+        }
+
+        return ExecuteWithConnectionAsync(async connection =>
+        {
+            var groups = await playbackClient.GetGroupsAsync(
+                connection.Tokens.AccessToken,
+                connection.HouseholdId,
+                cancellationToken);
+            var group = groups.FirstOrDefault(item =>
+                string.Equals(item.Id, groupId, StringComparison.Ordinal));
+            if (group is null)
+            {
+                return GroupUnavailable(groups);
+            }
+
+            var players = group.Players;
+            if (players is null || group.PlayerIds.Count == 0
+                || group.PlayerIds.Distinct(StringComparer.Ordinal).Count() != group.PlayerIds.Count
+                || players.Count != group.PlayerIds.Count
+                || players.Select(player => player.Id).Distinct(StringComparer.Ordinal).Count() != players.Count
+                || group.PlayerIds.Any(id => !players.Any(player => player.Id == id)))
+            {
+                throw new InvalidDataException("Sonos returned incomplete group player data.");
+            }
+
+            var rooms = new List<SonosRoomResponse>(players.Count);
+            foreach (var player in players)
+            {
+                try
+                {
+                    var volume = await playbackClient.GetPlayerVolumeAsync(
+                        connection.Tokens.AccessToken,
+                        player.Id,
+                        cancellationToken);
+                    rooms.Add(new SonosRoomResponse(player.Id, player.Name, volume, null));
+                }
+                catch (SonosControlApiException exception) when (
+                    exception.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+                {
+                    logger.LogInformation("Sonos room membership changed; refreshing groups.");
+                    var refreshedGroups = await playbackClient.GetGroupsAsync(
+                        connection.Tokens.AccessToken,
+                        connection.HouseholdId,
+                        cancellationToken);
+                    if (!refreshedGroups.Any(item => item.Id == groupId))
+                    {
+                        return GroupUnavailable(refreshedGroups);
+                    }
+
+                    return Problem(
+                        statusCode: StatusCodes.Status409Conflict,
+                        title: "Sonos room information changed. Refresh the room list.");
+                }
+                catch (SonosControlApiException exception) when (
+                    exception.StatusCode != HttpStatusCode.TooManyRequests)
+                {
+                    logger.LogWarning("Sonos room volume request returned HTTP {StatusCode}.", (int)exception.StatusCode);
+                    rooms.Add(new SonosRoomResponse(player.Id, player.Name, null, "Room volume could not be loaded."));
+                }
+                catch (HttpRequestException exception)
+                {
+                    logger.LogWarning(exception, "Sonos room volume request failed.");
+                    rooms.Add(new SonosRoomResponse(player.Id, player.Name, null, "Room volume could not be loaded."));
+                }
+                catch (InvalidDataException exception)
+                {
+                    logger.LogWarning(exception, "Sonos returned invalid room volume data.");
+                    rooms.Add(new SonosRoomResponse(player.Id, player.Name, null, "Room volume could not be loaded."));
+                }
+            }
+
+            return Ok(rooms);
+        }, cancellationToken);
+    }
+
     [HttpPost("groups/{groupId}/commands/{command}")]
     public Task<IActionResult> SendPlaybackCommand(
         string groupId,
@@ -309,3 +395,10 @@ public sealed record SetSonosGroupVolumeRequest(
 public sealed record SetSonosGroupMuteRequest(
     [Required]
     bool? Muted);
+
+/// <summary>A room's confirmed volume state or an error when it cannot be loaded.</summary>
+public sealed record SonosRoomResponse(
+    string Id,
+    string Name,
+    SonosPlayerVolume? Volume,
+    string? Error);

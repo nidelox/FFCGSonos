@@ -9,7 +9,14 @@ public sealed record SonosGroup(
     string Id,
     string Name,
     string? PlaybackState,
-    IReadOnlyList<string> PlayerIds);
+    IReadOnlyList<string> PlayerIds,
+    IReadOnlyList<SonosPlayer>? Players = null);
+
+/// <summary>A logical Sonos player and its room name.</summary>
+public sealed record SonosPlayer(string Id, string Name);
+
+/// <summary>The current volume state of a logical Sonos player.</summary>
+public sealed record SonosPlayerVolume(int Volume, bool Muted, bool Fixed);
 
 public sealed record SonosCurrentItem(
     string? Title,
@@ -42,6 +49,11 @@ public interface ISonosPlaybackClient
     Task<SonosPlaybackData> GetPlaybackAsync(
         string accessToken,
         string groupId,
+        CancellationToken cancellationToken);
+
+    Task<SonosPlayerVolume> GetPlayerVolumeAsync(
+        string accessToken,
+        string playerId,
         CancellationToken cancellationToken);
 
     Task SetGroupVolumeAsync(
@@ -91,13 +103,37 @@ public sealed class SonosPlaybackClient(HttpClient httpClient) : ISonosPlaybackC
             throw new InvalidDataException("Sonos returned an invalid group list.");
         }
 
+        var players = result.Players ?? [];
         return result.Groups
             .Select(group => new SonosGroup(
                 group.Id!,
                 group.Name!,
                 group.PlaybackState,
-                group.PlayerIds ?? []))
+                group.PlayerIds ?? [],
+                players
+                    .Where(player => player.Id is not null
+                        && group.PlayerIds?.Contains(player.Id, StringComparer.Ordinal) == true
+                        && !string.IsNullOrWhiteSpace(player.Name))
+                    .Select(player => new SonosPlayer(player.Id!, player.Name!))
+                    .ToArray()))
             .ToArray();
+    }
+
+    public async Task<SonosPlayerVolume> GetPlayerVolumeAsync(
+        string accessToken,
+        string playerId,
+        CancellationToken cancellationToken)
+    {
+        var volume = await GetAsync<GroupVolumeResponse>(
+            accessToken,
+            CreateUri("players", playerId, "playerVolume"),
+            cancellationToken);
+        if (volume.Volume is null or < 0 or > 100 || volume.Muted is null || volume.Fixed is null)
+        {
+            throw new InvalidDataException("Sonos returned invalid player volume data.");
+        }
+
+        return new SonosPlayerVolume(volume.Volume.Value, volume.Muted.Value, volume.Fixed.Value);
     }
 
     public async Task<SonosPlaybackData> GetPlaybackAsync(
@@ -264,7 +300,12 @@ public sealed class SonosPlaybackClient(HttpClient httpClient) : ISonosPlaybackC
         new($"https://api.ws.sonos.com/control/api/v1/{string.Join("/", pathSegments.Select(Uri.EscapeDataString))}");
 
     private sealed record GroupsResponse(
-        [property: JsonPropertyName("groups")] IReadOnlyList<GroupResponse>? Groups);
+        [property: JsonPropertyName("groups")] IReadOnlyList<GroupResponse>? Groups,
+        [property: JsonPropertyName("players")] IReadOnlyList<PlayerResponse>? Players);
+
+    private sealed record PlayerResponse(
+        [property: JsonPropertyName("id")] string? Id,
+        [property: JsonPropertyName("name")] string? Name);
 
     private sealed record GroupResponse(
         [property: JsonPropertyName("id")] string? Id,

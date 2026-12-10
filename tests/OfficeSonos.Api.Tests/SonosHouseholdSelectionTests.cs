@@ -464,6 +464,13 @@ public sealed class SonosHouseholdSelectionTests
             CancellationToken cancellationToken) =>
             RecordOperationAsync($"volume:{groupId}:{volume}");
 
+        public Task<SonosPlayerVolume> GetPlayerVolumeAsync(
+            string accessToken,
+            string playerId,
+            CancellationToken cancellationToken) =>
+            Task.FromException<SonosPlayerVolume>(
+                new NotSupportedException("Room volume is not used by this test client."));
+
         public Task SetGroupMuteAsync(
             string accessToken,
             string groupId,

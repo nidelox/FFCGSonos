@@ -34,6 +34,76 @@ public sealed class SonosPlaybackControllerTests
     }
 
     [Fact]
+    public async Task RoomsAreLimitedToTheSelectedOfficeGroup()
+    {
+        var playbackClient = new FakeSonosPlaybackClient();
+        using var factory = CreateFactory(playbackClient);
+        using var client = CreateClient(factory, "Sonos.Controller");
+
+        var response = await client.GetAsync("/api/sonos/groups/group-one/rooms");
+        var rooms = await response.Content.ReadFromJsonAsync<SonosRoomResponse[]>();
+        var foreignResponse = await client.GetAsync("/api/sonos/groups/foreign/rooms");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var room = Assert.Single(rooms!);
+        Assert.Equal("player-one", room.Id);
+        Assert.Equal("Office", room.Name);
+        Assert.Equal(new SonosPlayerVolume(40, false, false), room.Volume);
+        Assert.Null(room.Error);
+        Assert.Equal(HttpStatusCode.NotFound, foreignResponse.StatusCode);
+        Assert.Equal(["player-one"], playbackClient.RoomReads);
+    }
+
+    [Fact]
+    public async Task PartialRoomReadFailureIsReportedWithoutInventingVolume()
+    {
+        var playbackClient = new FakeSonosPlaybackClient
+        {
+            RoomFailure = new HttpRequestException("Room unavailable"),
+            FailedRoomId = "player-three",
+            ExtraRoom = true,
+        };
+        using var factory = CreateFactory(playbackClient);
+        using var client = CreateClient(factory, "Sonos.Controller");
+
+        var response = await client.GetAsync("/api/sonos/groups/group-one/rooms");
+        var rooms = (await response.Content.ReadFromJsonAsync<SonosRoomResponse[]>())!;
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(2, rooms.Length);
+        Assert.NotNull(Assert.Single(rooms, item => item.Id == "player-one").Volume);
+        var room = Assert.Single(rooms, item => item.Id == "player-three");
+        Assert.Null(room.Volume);
+        Assert.NotNull(room.Error);
+    }
+
+    [Fact]
+    public async Task RoomReadsRequireControllerAccess()
+    {
+        var playbackClient = new FakeSonosPlaybackClient();
+        using var factory = CreateFactory(playbackClient);
+        using var client = CreateClient(factory, "Sonos.Administrator");
+
+        var response = await client.GetAsync("/api/sonos/groups/group-one/rooms");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Empty(playbackClient.RoomReads);
+    }
+
+    [Fact]
+    public async Task MissingRoomMetadataFailsExplicitly()
+    {
+        var playbackClient = new FakeSonosPlaybackClient { OmitRoomNames = true };
+        using var factory = CreateFactory(playbackClient);
+        using var client = CreateClient(factory, "Sonos.Controller");
+
+        var response = await client.GetAsync("/api/sonos/groups/group-one/rooms");
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Empty(playbackClient.RoomReads);
+    }
+
+    [Fact]
     public async Task AdministratorAndUnassignedUsersCannotUsePlaybackEndpoints()
     {
         var playbackClient = new FakeSonosPlaybackClient();
@@ -202,6 +272,11 @@ public sealed class SonosPlaybackControllerTests
         public Exception? Failure { get; set; }
         public Exception? PlaybackFailure { get; set; }
         public Exception? CommandFailure { get; set; }
+        public Exception? RoomFailure { get; set; }
+        public string? FailedRoomId { get; set; }
+        public bool ExtraRoom { get; set; }
+        public bool OmitRoomNames { get; set; }
+        public List<string> RoomReads { get; } = [];
         public List<string> Operations { get; } = [];
 
         public Task<IReadOnlyList<SonosGroup>> GetGroupsAsync(
@@ -214,10 +289,26 @@ public sealed class SonosPlaybackControllerTests
             return Failure is null
                 ? Task.FromResult<IReadOnlyList<SonosGroup>>(
                     [
-                        new SonosGroup("group-one", "Office", "PLAYBACK_STATE_PLAYING", ["player-one"]),
-                        new SonosGroup("group-two", "Kitchen", "PLAYBACK_STATE_PAUSED", ["player-two"]),
+                        new SonosGroup("group-one", "Office", "PLAYBACK_STATE_PLAYING",
+                            ExtraRoom ? ["player-one", "player-three"] : ["player-one"],
+                            OmitRoomNames ? [] : ExtraRoom
+                                ? [new SonosPlayer("player-one", "Office"), new SonosPlayer("player-three", "Lounge")]
+                                : [new SonosPlayer("player-one", "Office")]),
+                        new SonosGroup("group-two", "Kitchen", "PLAYBACK_STATE_PAUSED", ["player-two"],
+                            [new SonosPlayer("player-two", "Kitchen")]),
                     ])
                 : Task.FromException<IReadOnlyList<SonosGroup>>(Failure);
+        }
+
+        public Task<SonosPlayerVolume> GetPlayerVolumeAsync(
+            string accessToken,
+            string playerId,
+            CancellationToken cancellationToken)
+        {
+            RoomReads.Add(playerId);
+            return RoomFailure is null || (FailedRoomId is not null && FailedRoomId != playerId)
+                ? Task.FromResult(new SonosPlayerVolume(40, false, false))
+                : Task.FromException<SonosPlayerVolume>(RoomFailure);
         }
 
         public Task<SonosPlaybackData> GetPlaybackAsync(

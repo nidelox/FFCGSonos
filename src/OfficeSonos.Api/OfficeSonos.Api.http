@@ -4,3 +4,10 @@ GET {{OfficeSonos.Api_HostAddress}}/weatherforecast/
 Accept: application/json
 
 ###
+
+@groupId = replace-with-office-group-id
+@accessToken = replace-with-entra-access-token
+
+### Get rooms in an office group
+GET {{OfficeSonos.Api_HostAddress}}/api/sonos/groups/{{groupId}}/rooms
+Authorization: Bearer {{accessToken}}

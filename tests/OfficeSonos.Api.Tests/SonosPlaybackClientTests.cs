@@ -15,7 +15,7 @@ public sealed class SonosPlaybackClientTests
         {
             requests.Add(CapturedRequest.From(request));
             return Task.FromResult(JsonResponse(
-                """{"groups":[{"id":"group-one","name":"Office","playbackState":"PLAYBACK_STATE_PLAYING","playerIds":["player-one"]}],"players":[]}"""));
+                """{"groups":[{"id":"group-one","name":"Office","playbackState":"PLAYBACK_STATE_PLAYING","playerIds":["player-one"]}],"players":[{"id":"player-one","name":"Office","deviceIds":["player-one","bonded-device"]},{"id":"player-two","name":"Kitchen"}]}"""));
         }));
         var client = new SonosPlaybackClient(httpClient);
 
@@ -31,6 +31,33 @@ public sealed class SonosPlaybackClientTests
         Assert.Equal("Office", group.Name);
         Assert.Equal("PLAYBACK_STATE_PLAYING", group.PlaybackState);
         Assert.Equal("player-one", Assert.Single(group.PlayerIds));
+        Assert.Equal(new SonosPlayer("player-one", "Office"), Assert.Single(group.Players!));
+    }
+
+    [Fact]
+    public async Task GetPlayerVolumeValidatesAndMapsState()
+    {
+        using var httpClient = new HttpClient(new CallbackHttpMessageHandler((request, _) =>
+        {
+            Assert.EndsWith("/players/player-one/playerVolume", request.RequestUri!.AbsolutePath);
+            return Task.FromResult(JsonResponse("""{"volume":30,"muted":true,"fixed":false}"""));
+        }));
+        var client = new SonosPlaybackClient(httpClient);
+
+        var result = await client.GetPlayerVolumeAsync("token", "player-one", CancellationToken.None);
+
+        Assert.Equal(new SonosPlayerVolume(30, true, false), result);
+    }
+
+    [Fact]
+    public async Task GetPlayerVolumeRejectsMissingState()
+    {
+        using var httpClient = new HttpClient(new CallbackHttpMessageHandler((_, _) =>
+            Task.FromResult(JsonResponse("""{"volume":30,"muted":true}"""))));
+        var client = new SonosPlaybackClient(httpClient);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            client.GetPlayerVolumeAsync("token", "player-one", CancellationToken.None));
     }
 
     [Fact]
