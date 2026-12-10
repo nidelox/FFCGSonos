@@ -43,6 +43,7 @@ type SonosPlaybackPanelProps = {
   accountId: string
   getApiAccessToken: () => Promise<string>
   groupPickerTarget?: HTMLElement | null
+  onOpenGroupPicker?: () => void
 }
 
 function parseCurrentItem(value: unknown): SonosCurrentItem | null {
@@ -124,7 +125,9 @@ function formatTime(milliseconds: number): string {
     : `${minutes}:${String(seconds % 60).padStart(2, '0')}`
 }
 
-export default function SonosPlaybackPanel({ accountId, getApiAccessToken, groupPickerTarget }: SonosPlaybackPanelProps) {
+export default function SonosPlaybackPanel({
+  accountId, getApiAccessToken, groupPickerTarget, onOpenGroupPicker,
+}: SonosPlaybackPanelProps) {
   const [groups, setGroups] = useState<SonosGroup[]>([])
   const [selectedGroupId, setSelectedGroupId] = useState('')
   const [playback, setPlayback] = useState<SonosPlayback | null>(null)
@@ -443,6 +446,7 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken, group
   }
 
   const isLoadingPlayback = Boolean(selectedGroupId && playback === null && !errorMessage)
+  const selectedGroupName = groups.find((group) => group.id === selectedGroupId)?.name
   const canPlay = playback !== null && !isBusy
   const isPlaying = playback?.playbackState === 'PLAYBACK_STATE_PLAYING'
   const duration = playback?.currentItem?.durationMillis
@@ -543,6 +547,7 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken, group
   return (
     <section className="status-card playback-card" aria-labelledby="playback-heading">
       <h2 id="playback-heading">Playback controls</h2>
+      {selectedGroupName && <p className="selected-group">Speaker group: {selectedGroupName}</p>}
       {groupPickerTarget ? createPortal(groupPicker, groupPickerTarget) : groupPicker}
 
       {isLoadingGroups && <p role="status">Loading Sonos groups…</p>}
@@ -550,7 +555,12 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken, group
         <p role="status">No existing Sonos groups are available.</p>
       )}
       {!isLoadingGroups && groups.length > 0 && !selectedGroupId && (
-        <p role="status">Choose a speaker group to view its playback.</p>
+        <div>
+          <p role="status">Choose a speaker group to view its playback.</p>
+          {onOpenGroupPicker && (
+            <button type="button" className="pill-button" onClick={onOpenGroupPicker}>Choose speaker group</button>
+          )}
+        </div>
       )}
       {isLoadingPlayback && <p role="status">Loading playback…</p>}
 

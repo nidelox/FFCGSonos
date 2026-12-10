@@ -411,6 +411,22 @@ button:disabled {
     background: transparent;
   }
 
+  .menu-options .playback-group-picker {
+    min-width: 13rem;
+    padding: 0.6rem;
+    border-bottom: 1px solid #52565a;
+  }
+
+  .menu-options .playback-group-picker .secondary-button {
+    margin-top: 0;
+  }
+
+  .status-card .selected-group {
+    margin: -1rem 0 0;
+    color: #a7aaa9;
+    font-size: 0.9rem;
+  }
+
   .status-card {
     border-color: #3a3d40;
     background: #222427;

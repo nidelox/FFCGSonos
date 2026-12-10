@@ -145,6 +145,11 @@ function App() {
     }
   }
 
+  const openGroupPicker = () => {
+    setMenuOpen(true)
+    window.requestAnimationFrame(() => groupPickerTarget?.querySelector<HTMLSelectElement>('#sonos-group')?.focus())
+  }
+
   return (
     <main className="app-shell">
       <header className="app-header">
@@ -158,7 +163,7 @@ function App() {
               aria-controls="app-menu-options" onClick={() => setMenuOpen((open) => !open)}>
               Menu
             </button>
-            <nav id="app-menu-options" className="menu-options" aria-label="Account and connection" hidden={!menuOpen}
+            <nav id="app-menu-options" className="menu-options" aria-label="Application menu" hidden={!menuOpen}
               onKeyDown={(event) => {
                 if (event.key === 'Escape') {
                   setMenuOpen(false)
@@ -235,6 +240,7 @@ function App() {
               accountId={accounts[0].homeAccountId}
               getApiAccessToken={getApiAccessToken}
               groupPickerTarget={groupPickerTarget}
+              onOpenGroupPicker={openGroupPicker}
             />
           )}
         </>

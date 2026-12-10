@@ -257,10 +257,15 @@ describe('App', () => {
     const { rerender } = render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
     await waitFor(() => expect(screen.getByLabelText('Speaker group')).toHaveValue('one'))
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    expect(screen.getByText('Speaker group: One')).toBeVisible()
     vi.mocked(useMsal).mockReturnValue({
       accounts: [otherAccount], inProgress: InteractionStatus.None, instance: msalInstance, logger,
     })
     rerender(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
     await waitFor(() => expect(screen.getByLabelText('Speaker group')).toHaveValue('two'))
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    expect(screen.getByText('Speaker group: Two')).toBeVisible()
   })
 })

@@ -57,6 +57,8 @@ test('administrator without controller access can manage the connection', async 
   await page.goto('/')
   await expect(page.getByRole('button', { name: 'Connect Sonos' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Playback controls' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Menu' }).click()
+  await expect(page.getByLabel('Speaker group')).toHaveCount(0)
 })
 
 test('authorization callback exposes household selection without opening the menu', async ({ page }) => {
@@ -85,6 +87,10 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1440, height: 900 
     await menu.focus()
     await page.keyboard.press('Enter')
     await expect(menu).toHaveAttribute('aria-expanded', 'true')
+    await page.keyboard.press('Tab')
+    await expect(page.getByLabel('Speaker group')).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Refresh groups' })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(page.getByRole('button', { name: 'Sonos connection' })).toBeFocused()
     await page.keyboard.press('Tab')
