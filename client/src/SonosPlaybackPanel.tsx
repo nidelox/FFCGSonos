@@ -23,6 +23,8 @@ type SonosPlayback = {
   canSkip: boolean | null
   canSkipBack: boolean | null
   canPause: boolean | null
+  canSeek: boolean | null
+  itemId: string | null
   currentItem: SonosCurrentItem | null
   streamInfo: string | null
   volume: number
@@ -112,6 +114,8 @@ function parsePlayback(value: unknown): SonosPlayback {
     || (value.canSkip !== null && value.canSkip !== undefined && typeof value.canSkip !== 'boolean')
     || (value.canSkipBack !== null && value.canSkipBack !== undefined && typeof value.canSkipBack !== 'boolean')
     || (value.canPause !== null && value.canPause !== undefined && typeof value.canPause !== 'boolean')
+    || (value.canSeek !== null && value.canSeek !== undefined && typeof value.canSeek !== 'boolean')
+    || !isOptionalString(value.itemId)
     || typeof volume !== 'number'
     || !Number.isInteger(volume)
     || volume < 0
@@ -130,6 +134,8 @@ function parsePlayback(value: unknown): SonosPlayback {
     canSkip: typeof value.canSkip === 'boolean' ? value.canSkip : null,
     canSkipBack: typeof value.canSkipBack === 'boolean' ? value.canSkipBack : null,
     canPause: typeof value.canPause === 'boolean' ? value.canPause : null,
+    canSeek: typeof value.canSeek === 'boolean' ? value.canSeek : null,
+    itemId: typeof value.itemId === 'string' ? value.itemId : null,
     currentItem: parseCurrentItem(value.currentItem),
     streamInfo: typeof value.streamInfo === 'string' ? value.streamInfo : null,
     volume,
@@ -217,10 +223,22 @@ function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError'
 }
 
+function formatTime(milliseconds: number): string {
+  const seconds = Math.floor(milliseconds / 1_000)
+  const minutes = Math.floor(seconds / 60)
+  const hours = Math.floor(minutes / 60)
+  return hours > 0
+    ? `${hours}:${String(minutes % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
+    : `${minutes}:${String(seconds % 60).padStart(2, '0')}`
+}
+
 export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: SonosPlaybackPanelProps) {
   const [groups, setGroups] = useState<SonosGroup[]>([])
   const [selectedGroupId, setSelectedGroupId] = useState('')
   const [playback, setPlayback] = useState<SonosPlayback | null>(null)
+  const [observedAt, setObservedAt] = useState(0)
+  const [clock, setClock] = useState(0)
+  const [seekDraft, setSeekDraft] = useState<number | null>(null)
   const [volumeInput, setVolumeInput] = useState(0)
   const [isLoadingGroups, setIsLoadingGroups] = useState(true)
   const [isBusy, setIsBusy] = useState(false)
@@ -231,6 +249,8 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
   const selectedGroupRef = useRef('')
   const playbackRequestVersion = useRef(0)
   const isBusyRef = useRef(false)
+  const seekDraftRef = useRef<number | null>(null)
+  const seekTrackRef = useRef<{ groupId: string, itemId: string | null } | null>(null)
   const preferenceKey = `sonos.selectedGroup.${accountId}`
   const initialPreference = useRef<string | null | undefined>(undefined)
   const [isPageVisible, setIsPageVisible] = useState(
@@ -242,6 +262,20 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
     document.addEventListener('visibilitychange', updateVisibility)
     return () => document.removeEventListener('visibilitychange', updateVisibility)
   }, [])
+
+  const confirmPlayback = useCallback((confirmed: SonosPlayback) => {
+    const now = Date.now()
+    setPlayback(confirmed)
+    setObservedAt(now)
+    setClock(now)
+    setVolumeInput(confirmed.volume)
+  }, [])
+
+  useEffect(() => {
+    if (playback?.playbackState !== 'PLAYBACK_STATE_PLAYING' || isStale || !isPageVisible) return
+    const timer = window.setInterval(() => setClock(Date.now()), 1_000)
+    return () => window.clearInterval(timer)
+  }, [playback?.playbackState, isStale, isPageVisible])
 
   const reconcileGroups = useCallback((updatedGroups: SonosGroup[]) => {
     if (initialPreference.current === undefined) {
@@ -263,9 +297,13 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
     groupsRef.current = updatedGroups
     if (next !== current) {
       playbackRequestVersion.current++
+      seekDraftRef.current = null
+      seekTrackRef.current = null
+      setSeekDraft(null)
       selectedGroupRef.current = next
       setSelectedGroupId(next)
       setPlayback(null)
+      setIsStale(false)
     }
   }, [preferenceKey])
 
@@ -276,7 +314,6 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
       if (signal?.aborted) return
 
       reconcileGroups(updatedGroups)
-      setIsStale(false)
     } catch (error) {
       if (signal?.aborted || isAbortError(error)) return
       console.error('Sonos groups could not be loaded.', error)
@@ -315,7 +352,7 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
     console.error('Sonos playback could not be completed.', error)
     if (error instanceof PlaybackRequestError && error.groups) {
       reconcileGroups(error.groups)
-      setIsStale(false)
+      setIsStale(true)
     } else {
       setIsStale(error instanceof PlaybackRequestError
         ? error.stateMayBeStale
@@ -349,8 +386,7 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
           && !controller.signal.aborted
           && requestVersion === playbackRequestVersion.current
         ) {
-          setPlayback(currentPlayback)
-          setVolumeInput(currentPlayback.volume)
+          confirmPlayback(currentPlayback)
           setErrorMessage('')
           setNotice('')
           setIsStale(false)
@@ -360,6 +396,7 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
         if (!active || controller.signal.aborted || isAbortError(error)) return
         if (requestVersion === playbackRequestVersion.current) {
           handlePlaybackError(error, 'Playback information could not be loaded.')
+          setIsStale(true)
           failureCount++
           retryAfterMs = error instanceof PlaybackRequestError ? error.retryAfterMs : null
         }
@@ -385,7 +422,7 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
       controller.abort()
       if (timeout !== undefined) window.clearTimeout(timeout)
     }
-  }, [fetchPlayback, handlePlaybackError, isPageVisible, selectedGroupId])
+  }, [confirmPlayback, fetchPlayback, handlePlaybackError, isPageVisible, selectedGroupId])
 
   const runPlaybackAction = async (
     action: () => Promise<void>,
@@ -402,8 +439,7 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
       await action()
       const latestPlayback = await fetchPlayback(groupId)
       if (requestVersion !== playbackRequestVersion.current) return
-      setPlayback(latestPlayback)
-      setVolumeInput(latestPlayback.volume)
+      confirmPlayback(latestPlayback)
       setIsStale(false)
       setNotice(successMessage)
     } catch (error) {
@@ -450,6 +486,9 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
     }
     if (groupId === selectedGroupRef.current) return
     playbackRequestVersion.current++
+    seekDraftRef.current = null
+    seekTrackRef.current = null
+    setSeekDraft(null)
     selectedGroupRef.current = groupId
     setSelectedGroupId(groupId)
     setPlayback(null)
@@ -461,6 +500,75 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
   const isLoadingPlayback = Boolean(selectedGroupId && playback === null && !errorMessage)
   const canPlay = playback !== null && !isBusy
   const isPlaying = playback?.playbackState === 'PLAYBACK_STATE_PLAYING'
+  const duration = playback?.currentItem?.durationMillis
+  const hasProgress = playback !== null && playback.positionMillis !== null
+    && playback.positionMillis >= 0 && duration !== null && duration !== undefined
+    && duration > 0 && playback.positionMillis <= duration
+  const position = hasProgress
+    ? Math.min(duration, playback.positionMillis! + (isPlaying ? Math.max(0, clock - observedAt) : 0))
+    : null
+  const canSeek = hasProgress && playback?.canSeek === true && !isStale && !isBusy
+    && duration <= 2_147_483_647 && isPageVisible
+
+  const startSeek = () => {
+    if (playback && !seekTrackRef.current) {
+      seekTrackRef.current = { groupId: selectedGroupId, itemId: playback.itemId }
+    }
+  }
+
+  const commitSeek = async () => {
+    const target = seekDraftRef.current
+    const track = seekTrackRef.current
+    seekDraftRef.current = null
+    seekTrackRef.current = null
+    setSeekDraft(null)
+    if (target === null || !track) return
+    if (!playback || !canSeek) {
+      setErrorMessage('Seeking is no longer available. Refresh playback and try again.')
+      return
+    }
+    if (track.groupId !== selectedGroupId || track.itemId !== playback.itemId) {
+      setErrorMessage('The current track changed before seeking. Please try again.')
+      return
+    }
+
+    isBusyRef.current = true
+    setIsBusy(true)
+    setErrorMessage('')
+    setNotice('')
+    const version = ++playbackRequestVersion.current
+    let commandError: unknown = null
+    try {
+      await apiRequest(`/api/sonos/groups/${encodeURIComponent(track.groupId)}/seek`, getApiAccessToken, {
+        method: 'POST',
+        body: JSON.stringify({ positionMillis: Math.round(target), itemId: track.itemId }),
+      })
+    } catch (error) {
+      commandError = error
+      console.error('Sonos seek failed.', error)
+    }
+    try {
+      const confirmed = await fetchPlayback(track.groupId)
+      if (version !== playbackRequestVersion.current) return
+      confirmPlayback(confirmed)
+      setIsStale(false)
+      if (commandError) {
+        setErrorMessage(commandError instanceof Error ? commandError.message : 'The seek failed.')
+      } else {
+        setNotice('Playback position updated.')
+      }
+    } catch (error) {
+      if (version !== playbackRequestVersion.current) return
+      console.error('Sonos playback could not be confirmed after seeking.', error)
+      setIsStale(true)
+      setErrorMessage(commandError
+        ? 'The seek failed and playback could not be refreshed.'
+        : 'The seek could not be confirmed. Playback information may be stale.')
+    } finally {
+      isBusyRef.current = false
+      setIsBusy(false)
+    }
+  }
 
   return (
     <section className="status-card playback-card" aria-labelledby="playback-heading">
@@ -520,6 +628,44 @@ export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: Son
               {playback.currentItem?.serviceName && <p>{playback.currentItem.serviceName}</p>}
             </div>
           </div>
+
+          {position !== null && duration != null ? (
+            <div className="progress-control">
+              <label htmlFor="sonos-progress">Playback progress</label>
+              <input
+                id="sonos-progress"
+                type="range"
+                min="0"
+                max={duration}
+                step="1000"
+                value={seekDraft ?? position}
+                aria-valuetext={`${formatTime(seekDraft ?? position)} of ${formatTime(duration)}`}
+                disabled={!canSeek}
+                onPointerDown={startSeek}
+                onKeyDown={startSeek}
+                onChange={(event) => {
+                  startSeek()
+                  const value = Number(event.target.value)
+                  seekDraftRef.current = value
+                  setSeekDraft(value)
+                }}
+                onPointerUp={() => void commitSeek()}
+                onClick={() => void commitSeek()}
+                onPointerCancel={() => {
+                  seekDraftRef.current = null
+                  seekTrackRef.current = null
+                  setSeekDraft(null)
+                }}
+                onKeyUp={() => void commitSeek()}
+                onBlur={() => void commitSeek()}
+              />
+              <div className="progress-times">
+                <span>{formatTime(seekDraft ?? position)}</span>
+                <span>{formatTime(duration)}</span>
+              </div>
+              {!canSeek && <p>Seeking is unavailable for this playback.</p>}
+            </div>
+          ) : <p>Playback progress is unavailable.</p>}
 
           <div className="playback-controls" role="group" aria-label="Playback controls">
             <button type="button" onClick={() => void sendCommand('skip-previous', 'Playback updated.')}

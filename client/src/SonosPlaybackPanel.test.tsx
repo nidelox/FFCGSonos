@@ -311,4 +311,92 @@ describe('SonosPlaybackPanel', () => {
     expect(screen.getByText('Playback state: PLAYBACK_STATE_PAUSED')).toBeInTheDocument()
     expect(screen.queryByText('Playback information may be out of date.')).not.toBeInTheDocument()
   })
+
+  it('advances while playing, freezes when stale, and reconciles on refresh', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    let requests = 0
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input) === '/api/sonos/groups') return jsonResponse(groups)
+      requests++
+      if (requests === 2) return jsonResponse({ title: 'Refresh failed' }, 502)
+      return jsonResponse({ ...playback, canSeek: true, playbackState: requests > 2 ? 'PLAYBACK_STATE_PAUSED' : playback.playbackState })
+    })
+
+    render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(screen.getByLabelText('Playback progress')).toHaveAttribute('aria-valuetext', '0:01 of 2:00')
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000) })
+    expect(screen.getByText('Playback information may be out of date.')).toBeVisible()
+    const frozen = screen.getByLabelText('Playback progress').getAttribute('aria-valuetext')
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(screen.getByLabelText('Playback progress')).toHaveAttribute('aria-valuetext', frozen)
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000) })
+    expect(screen.getByLabelText('Playback progress')).toHaveAttribute('aria-valuetext', '0:01 of 2:00')
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(screen.getByLabelText('Playback progress')).toHaveAttribute('aria-valuetext', '0:01 of 2:00')
+  })
+
+  it('only enables seeking for explicit support and usable progress', async () => {
+    let current: Omit<typeof playback, 'positionMillis'> & { positionMillis: number | null, canSeek: boolean | null } =
+      { ...playback, canSeek: false }
+    vi.mocked(fetch).mockImplementation(async (input) => String(input) === '/api/sonos/groups'
+      ? jsonResponse(groups)
+      : jsonResponse(current))
+    const { unmount } = render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
+    expect(await screen.findByLabelText('Playback progress')).toBeDisabled()
+    unmount()
+    current = { ...current, canSeek: null }
+    const unknown = render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
+    expect(await screen.findByLabelText('Playback progress')).toBeDisabled()
+    unknown.unmount()
+    current = { ...current, canSeek: true, positionMillis: null }
+    render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
+    expect(await screen.findByText('Playback progress is unavailable.')).toBeVisible()
+    expect(screen.queryByLabelText('Playback progress')).not.toBeInTheDocument()
+  })
+
+  it('refreshes confirmed playback after a rejected seek', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    let reads = 0
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const path = String(input)
+      if (path === '/api/sonos/groups') return jsonResponse(groups)
+      if (path.endsWith('/seek')) return jsonResponse({ title: 'Track changed' }, 409)
+      if (path.endsWith('/playback')) {
+        reads++
+        return jsonResponse({ ...playback, canSeek: true, itemId: 'item-one', positionMillis: reads === 1 ? 1000 : 3000 })
+      }
+      throw new Error(`Unexpected request: ${path} ${init?.method}`)
+    })
+    render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
+    const slider = await screen.findByLabelText('Playback progress')
+    fireEvent.keyDown(slider, { key: 'ArrowRight' })
+    fireEvent.change(slider, { target: { value: '20000' } })
+    fireEvent.keyUp(slider, { key: 'ArrowRight' })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Track changed')
+    expect(slider).toHaveAttribute('aria-valuetext', '0:03 of 2:00')
+    const seek = vi.mocked(fetch).mock.calls.find(([input]) => String(input).endsWith('/seek'))
+    expect(JSON.parse(String(seek?.[1]?.body))).toEqual({ positionMillis: 20000, itemId: 'item-one' })
+  })
+
+  it('marks playback stale when a seek cannot be confirmed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    let reads = 0
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const path = String(input)
+      if (path === '/api/sonos/groups') return jsonResponse(groups)
+      if (path.endsWith('/seek')) return new Response(null, { status: 204 })
+      if (++reads > 1) return jsonResponse({ title: 'Refresh failed' }, 502)
+      return jsonResponse({ ...playback, canSeek: true })
+    })
+    render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
+    const slider = await screen.findByLabelText('Playback progress')
+    fireEvent.keyDown(slider, { key: 'ArrowRight' })
+    fireEvent.change(slider, { target: { value: '20000' } })
+    fireEvent.keyUp(slider, { key: 'ArrowRight' })
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be confirmed')
+    expect(screen.getByText('Playback information may be out of date.')).toBeVisible()
+    expect(slider).toBeDisabled()
+  })
 })

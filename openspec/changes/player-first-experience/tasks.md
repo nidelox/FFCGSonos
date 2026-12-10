@@ -10,7 +10,7 @@
 
 - [x] 2.1 Replace the stacked authorized view with a responsive dark player shell and accessible menu; set up Playwright with deterministic authentication and API fixtures, and verify frontend and Playwright tests cover sign-out, connection access, controller and administrator-only roles, and OAuth callback, household selection, and recovery states when the menu is closed; commit.
 - [x] 2.2 Restore the signed-in user's selected group and handle sole, multiple, vanished, and absent groups; verify frontend and Playwright tests cover storage failures, account changes, and no playback command on selection; commit.
-- [ ] 2.3 Display locally advancing playback progress with accessible conditional seeking and confirmed-state refresh; verify frontend and Playwright tests cover playing, paused, missing metadata, unsupported or unknown seeking, track changes, failed seeks, stale state, and keyboard and touch interactions; commit.
+- [x] 2.3 Display locally advancing playback progress with accessible conditional seeking and confirmed-state refresh; verify frontend and Playwright tests cover playing, paused, missing metadata, unsupported or unknown seeking, track changes, failed seeks, stale state, and keyboard and touch interactions; commit.
 - [ ] 2.4 Add the selected-group room-volume panel while retaining group volume and mute; verify frontend and Playwright tests cover fixed volume, mute, state refresh, membership changes, partial failures, and slider interactions without command flooding; commit.
 - [ ] 2.5 Update the user-facing connection and playback documentation for the menu, group selection, progress, and room controls; verify the documented flows match the completed interface; commit.
 

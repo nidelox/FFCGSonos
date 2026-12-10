@@ -124,6 +124,26 @@
   accent-color: #1d4ed8;
 }
 
+.progress-control {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.progress-control input {
+  width: 100%;
+  accent-color: #d8e6d3;
+}
+
+.progress-control input:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 3px;
+}
+
+.progress-times {
+  display: flex;
+  justify-content: space-between;
+}
+
 .volume-control p {
   margin: 0;
 }
