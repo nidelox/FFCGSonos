@@ -3,7 +3,7 @@
 ## 1. Azure infrastructure
 
 - [x] 1.1 Add parameterized Bicep for stable storage, private state/connection/key containers, Key Vault and the Data Protection key; compile and lint it, verify resource names and secure parameters/outputs, and document provisioning and data-retention requirements; commit.
-- [ ] 1.2 Add the Container Apps environment, logging, app, system identity, ingress, scaling, production settings, private GHCR pull configuration, and Blob/Key Vault role assignments; compile and lint the templates and verify the resulting resource properties and actual application-required role scopes; commit.
+- [x] 1.2 Add the Container Apps environment, logging, app, system identity, ingress, scaling, production settings, private GHCR pull configuration, and Blob/Key Vault role assignments; compile and lint the templates and verify the resulting resource properties and actual application-required role scopes; commit.
 - [ ] 1.3 Document and verify the staged bootstrap sequence, including existing Entra outputs, role-assignment permissions, Key Vault secret entry, callback/SPA registration, RBAC propagation, and non-destructive repeat deployment; commit.
 
 ## 2. Automated delivery

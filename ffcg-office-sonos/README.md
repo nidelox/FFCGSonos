@@ -28,6 +28,20 @@ Review the what-if result before deploying. The default storage SKU is
 the resource group's location. For initial creation, use `az deployment group
 create` with the same template and parameters after review.
 
+`main.bicep` adds a Container Apps environment, Log Analytics workspace, app,
+and system-identity role assignments. Its `bootstrap` parameter temporarily
+deploys a public Microsoft sample image so the identity can be created before
+the app starts; the sample is not the Office Sonos application. The operator
+must then configure the Sonos secret and external redirect URIs and deploy the
+real private GHCR image with `bootstrap=false`. Do not run bootstrap again
+against a live application: it would replace the current revision.
+
+The app's identity receives Storage Blob Data Contributor at storage-account
+scope because the application calls `CreateIfNotExists` for its state and
+connection containers. It also receives Key Vault Secrets User and Key Vault
+Crypto User. Supply the GHCR pull token through the secure `registryPassword`
+parameter, not a checked-in parameter file.
+
 Do not delete or replace the storage account, its connection or key containers,
 or the Key Vault when releasing or rolling back the application. Retain the
 Data Protection key blob and keep previous Key Vault key versions enabled so
