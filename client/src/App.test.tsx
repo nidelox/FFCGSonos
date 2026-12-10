@@ -1,5 +1,5 @@
 import { InteractionStatus, PublicClientApplication, type AccountInfo } from '@azure/msal-browser'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useIsAuthenticated, useMsal } from '@azure/msal-react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -35,6 +35,7 @@ const logoutRedirect = vi.spyOn(msalInstance, 'logoutRedirect')
 describe('App', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.clear()
     vi.mocked(useIsAuthenticated).mockReturnValue(false)
     vi.mocked(useMsal).mockReturnValue({
       accounts: [],
@@ -226,5 +227,39 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
 
     expect(logoutRedirect).toHaveBeenCalledOnce()
+  })
+
+  it('switches saved group selections when the signed-in account changes', async () => {
+    const otherAccount = { ...account, homeAccountId: 'other-employee' }
+    localStorage.setItem('sonos.selectedGroup.employee', 'one')
+    localStorage.setItem('sonos.selectedGroup.other-employee', 'two')
+    vi.mocked(useIsAuthenticated).mockReturnValue(true)
+    vi.mocked(useMsal).mockReturnValue({
+      accounts: [account], inProgress: InteractionStatus.None, instance: msalInstance, logger,
+    })
+    acquireTokenSilent.mockResolvedValue({
+      accessToken: 'test-access-token', account, authority: '', uniqueId: '', tenantId: '',
+      scopes: [], idToken: '', idTokenClaims: {}, fromCache: true, expiresOn: null,
+      extExpiresOn: new Date(), tokenType: 'Bearer', correlationId: '', cloudGraphHostName: '', msGraphHost: '',
+    })
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const path = String(input)
+      if (path === '/api/access/controller') return new Response(null, { status: 200 })
+      if (path === '/api/access/administrator') return new Response(null, { status: 403 })
+      const body = path === '/api/sonos/groups'
+        ? [{ id: 'one', name: 'One', playerIds: [] }, { id: 'two', name: 'Two', playerIds: [] }]
+        : path === '/api/sonos/connection'
+          ? { status: 'connected', householdId: 'office' }
+          : { groupId: 'one', playbackState: 'PAUSED', volume: 20, muted: false, volumeFixed: false }
+      return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
+    })
+
+    const { rerender } = render(<App />)
+    await waitFor(() => expect(screen.getByLabelText('Speaker group')).toHaveValue('one'))
+    vi.mocked(useMsal).mockReturnValue({
+      accounts: [otherAccount], inProgress: InteractionStatus.None, instance: msalInstance, logger,
+    })
+    rerender(<App />)
+    await waitFor(() => expect(screen.getByLabelText('Speaker group')).toHaveValue('two'))
   })
 })

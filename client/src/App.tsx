@@ -222,8 +222,12 @@ function App() {
               open={connectionOpen || accessState === 'administrator'}
             />
           )}
-          {accessState === 'authorized' && (
-            <SonosPlaybackPanel getApiAccessToken={getApiAccessToken} />
+          {accessState === 'authorized' && accounts[0] && (
+            <SonosPlaybackPanel
+              key={accounts[0].homeAccountId}
+              accountId={accounts[0].homeAccountId}
+              getApiAccessToken={getApiAccessToken}
+            />
           )}
         </>
       )}

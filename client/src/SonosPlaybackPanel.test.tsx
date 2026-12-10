@@ -38,6 +38,7 @@ describe('SonosPlaybackPanel', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.clear()
     getApiAccessToken.mockResolvedValue('test-access-token')
     vi.stubGlobal('fetch', vi.fn())
   })
@@ -47,6 +48,49 @@ describe('SonosPlaybackPanel', () => {
     vi.restoreAllMocks()
   })
 
+  it('restores an account preference and chooses again when the group disappears', async () => {
+    const second = { id: 'group-two', name: 'Meeting room', playbackState: null, playerIds: ['player-two'] }
+    let availableGroups = [...groups, second]
+    localStorage.setItem('sonos.selectedGroup.employee', 'group-two')
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input) === '/api/sonos/groups') return jsonResponse(availableGroups)
+      if (String(input).endsWith('/playback')) return jsonResponse(playback)
+      throw new Error(`Unexpected request: ${String(input)}`)
+    })
+
+    render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
+
+    await waitFor(() => expect(screen.getByLabelText('Speaker group')).toHaveValue('group-two'))
+    availableGroups = groups
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh groups' }))
+    await waitFor(() => expect(screen.getByLabelText('Speaker group')).toHaveValue('group-one'))
+    availableGroups = []
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh groups' }))
+    expect(await screen.findByText('No existing Sonos groups are available.')).toBeVisible()
+    expect(screen.queryByText('Test track')).not.toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true)
+  })
+
+  it('asks for a choice when storage is unavailable and multiple groups exist', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input) === '/api/sonos/groups') return jsonResponse([
+        ...groups,
+        { id: 'group-two', name: 'Meeting room', playbackState: null, playerIds: [] },
+      ])
+      if (String(input).endsWith('/playback')) return jsonResponse(playback)
+      throw new Error(`Unexpected request: ${String(input)}`)
+    })
+
+    render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
+    expect(await screen.findByText('Choose a speaker group to view its playback.')).toBeVisible()
+    fireEvent.change(screen.getByLabelText('Speaker group'), { target: { value: 'group-one' } })
+    expect(await screen.findByText('Test track')).toBeVisible()
+    expect(console.error).toHaveBeenCalledTimes(2)
+  })
+
   it('loads the selected group playback and displays available metadata', async () => {
     vi.mocked(fetch).mockImplementation(async (input) => {
       if (String(input) === '/api/sonos/groups') return jsonResponse(groups)
@@ -54,7 +98,7 @@ describe('SonosPlaybackPanel', () => {
       throw new Error(`Unexpected request: ${String(input)}`)
     })
 
-    render(<SonosPlaybackPanel getApiAccessToken={getApiAccessToken} />)
+    render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
 
     fireEvent.change(await screen.findByLabelText('Speaker group'), {
       target: { value: 'group-one' },
@@ -81,7 +125,7 @@ describe('SonosPlaybackPanel', () => {
       throw new Error(`Unexpected request: ${String(input)}`)
     })
 
-    render(<SonosPlaybackPanel getApiAccessToken={getApiAccessToken} />)
+    render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
     fireEvent.change(await screen.findByLabelText('Speaker group'), {
       target: { value: 'group-one' },
     })
@@ -100,7 +144,7 @@ describe('SonosPlaybackPanel', () => {
       throw new Error(`Unexpected request: ${path}`)
     })
 
-    render(<SonosPlaybackPanel getApiAccessToken={getApiAccessToken} />)
+    render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
     fireEvent.change(await screen.findByLabelText('Speaker group'), {
       target: { value: 'group-one' },
     })
@@ -127,7 +171,7 @@ describe('SonosPlaybackPanel', () => {
       throw new Error(`Unexpected request: ${path}`)
     })
 
-    render(<SonosPlaybackPanel getApiAccessToken={getApiAccessToken} />)
+    render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
     fireEvent.change(await screen.findByLabelText('Speaker group'), {
       target: { value: 'group-one' },
     })
@@ -158,7 +202,7 @@ describe('SonosPlaybackPanel', () => {
       throw new Error(`Unexpected request: ${path}`)
     })
 
-    render(<SonosPlaybackPanel getApiAccessToken={getApiAccessToken} />)
+    render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
     fireEvent.change(await screen.findByLabelText('Speaker group'), {
       target: { value: 'group-one' },
     })
@@ -190,7 +234,7 @@ describe('SonosPlaybackPanel', () => {
       throw new Error(`Unexpected request: ${String(input)}`)
     })
 
-    render(<SonosPlaybackPanel getApiAccessToken={getApiAccessToken} />)
+    render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
     await act(async () => {
       await Promise.resolve()
       await Promise.resolve()
@@ -232,7 +276,7 @@ describe('SonosPlaybackPanel', () => {
       throw new Error(`Unexpected request: ${String(input)}`)
     })
 
-    render(<SonosPlaybackPanel getApiAccessToken={getApiAccessToken} />)
+    render(<SonosPlaybackPanel accountId="employee" getApiAccessToken={getApiAccessToken} />)
     await act(async () => {
       await Promise.resolve()
       await Promise.resolve()

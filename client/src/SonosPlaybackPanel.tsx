@@ -31,6 +31,7 @@ type SonosPlayback = {
 }
 
 type SonosPlaybackPanelProps = {
+  accountId: string
   getApiAccessToken: () => Promise<string>
 }
 
@@ -216,7 +217,7 @@ function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError'
 }
 
-export default function SonosPlaybackPanel({ getApiAccessToken }: SonosPlaybackPanelProps) {
+export default function SonosPlaybackPanel({ accountId, getApiAccessToken }: SonosPlaybackPanelProps) {
   const [groups, setGroups] = useState<SonosGroup[]>([])
   const [selectedGroupId, setSelectedGroupId] = useState('')
   const [playback, setPlayback] = useState<SonosPlayback | null>(null)
@@ -230,6 +231,8 @@ export default function SonosPlaybackPanel({ getApiAccessToken }: SonosPlaybackP
   const selectedGroupRef = useRef('')
   const playbackRequestVersion = useRef(0)
   const isBusyRef = useRef(false)
+  const preferenceKey = `sonos.selectedGroup.${accountId}`
+  const initialPreference = useRef<string | null | undefined>(undefined)
   const [isPageVisible, setIsPageVisible] = useState(
     () => typeof document === 'undefined' || document.visibilityState !== 'hidden',
   )
@@ -240,19 +243,39 @@ export default function SonosPlaybackPanel({ getApiAccessToken }: SonosPlaybackP
     return () => document.removeEventListener('visibilitychange', updateVisibility)
   }, [])
 
+  const reconcileGroups = useCallback((updatedGroups: SonosGroup[]) => {
+    if (initialPreference.current === undefined) {
+      try {
+        initialPreference.current = localStorage.getItem(preferenceKey)
+      } catch (error) {
+        console.error('The saved Sonos group could not be read.', error)
+        initialPreference.current = null
+      }
+    }
+
+    const current = selectedGroupRef.current
+    const preferred = current || initialPreference.current
+    const next = updatedGroups.some((group) => group.id === preferred)
+      ? preferred || ''
+      : updatedGroups.length === 1 ? updatedGroups[0].id : ''
+    initialPreference.current = null
+    setGroups(updatedGroups)
+    groupsRef.current = updatedGroups
+    if (next !== current) {
+      playbackRequestVersion.current++
+      selectedGroupRef.current = next
+      setSelectedGroupId(next)
+      setPlayback(null)
+    }
+  }, [preferenceKey])
+
   const refreshGroups = useCallback(async (signal?: AbortSignal) => {
     try {
       const result = await apiRequest('/api/sonos/groups', getApiAccessToken, { signal })
       const updatedGroups = parseGroups(result)
       if (signal?.aborted) return
 
-      setGroups(updatedGroups)
-      groupsRef.current = updatedGroups
-      if (!updatedGroups.some((group) => group.id === selectedGroupRef.current)) {
-        selectedGroupRef.current = ''
-        setSelectedGroupId('')
-        setPlayback(null)
-      }
+      reconcileGroups(updatedGroups)
       setIsStale(false)
     } catch (error) {
       if (signal?.aborted || isAbortError(error)) return
@@ -262,7 +285,7 @@ export default function SonosPlaybackPanel({ getApiAccessToken }: SonosPlaybackP
         ? error.stateMayBeStale
         : groupsRef.current.length > 0)
     }
-  }, [getApiAccessToken])
+  }, [getApiAccessToken, reconcileGroups])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -291,12 +314,7 @@ export default function SonosPlaybackPanel({ getApiAccessToken }: SonosPlaybackP
   const handlePlaybackError = useCallback((error: unknown, fallback: string) => {
     console.error('Sonos playback could not be completed.', error)
     if (error instanceof PlaybackRequestError && error.groups) {
-      playbackRequestVersion.current++
-      setGroups(error.groups)
-      groupsRef.current = error.groups
-      selectedGroupRef.current = ''
-      setSelectedGroupId('')
-      setPlayback(null)
+      reconcileGroups(error.groups)
       setIsStale(false)
     } else {
       setIsStale(error instanceof PlaybackRequestError
@@ -306,7 +324,7 @@ export default function SonosPlaybackPanel({ getApiAccessToken }: SonosPlaybackP
 
     setErrorMessage(error instanceof Error ? error.message : fallback)
     setNotice('')
-  }, [])
+  }, [reconcileGroups])
 
   useEffect(() => {
     if (!selectedGroupId || !isPageVisible) return
@@ -424,6 +442,13 @@ export default function SonosPlaybackPanel({ getApiAccessToken }: SonosPlaybackP
     }, playback?.muted ? 'Sound unmuted.' : 'Sound muted.')
 
   const selectGroup = (groupId: string) => {
+    try {
+      if (groupId) localStorage.setItem(preferenceKey, groupId)
+      else localStorage.removeItem(preferenceKey)
+    } catch (error) {
+      console.error('The selected Sonos group could not be saved.', error)
+    }
+    if (groupId === selectedGroupRef.current) return
     playbackRequestVersion.current++
     selectedGroupRef.current = groupId
     setSelectedGroupId(groupId)

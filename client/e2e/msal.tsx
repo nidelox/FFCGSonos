@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { InteractionStatus } from '@azure/msal-browser'
 
-const accounts = [{ homeAccountId: 'test-account', username: 'test@example.invalid' }]
+const accounts = [{ homeAccountId: sessionStorage.getItem('e2e-account') ?? 'test-account', username: 'test@example.invalid' }]
 const instance = {
   acquireTokenSilent: async () => ({ accessToken: 'e2e-test-token' }),
   acquireTokenRedirect: async () => {},
