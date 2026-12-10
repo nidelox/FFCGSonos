@@ -29,6 +29,25 @@ The application SHALL list the existing groups in the configured office househol
 - **WHEN** no groups are available
 - **THEN** the application reports that no groups are available and does not display stale group controls as current
 
+### Requirement: Control volume
+The application SHALL allow authorized employees to adjust the selected group's volume and mute state. A volume adjustment SHALL be applied when the employee finishes adjusting the control, not on every movement.
+
+#### Scenario: Set group volume
+- **WHEN** an employee adjusts the group volume control and releases it, or finishes a keyboard adjustment, with a valid volume
+- **THEN** the application applies that volume to the group once and displays the resulting volume
+
+#### Scenario: Volume control is moved but not released
+- **WHEN** an employee is still dragging the group volume control
+- **THEN** the application sends no volume command and a background refresh does not overwrite the position being chosen
+
+#### Scenario: Change mute state
+- **WHEN** an employee mutes or unmutes the selected group
+- **THEN** the application applies the requested mute state and displays the result
+
+#### Scenario: Invalid volume
+- **WHEN** a request contains a volume outside the Sonos-supported range
+- **THEN** the backend rejects it without sending a volume command
+
 ## ADDED Requirements
 
 ### Requirement: Player-first navigation
@@ -49,6 +68,10 @@ The application SHALL present playback as the primary view for authorized contro
 #### Scenario: Administrator without playback access
 - **WHEN** an administrator without the controller role signs in
 - **THEN** the application provides connection management without exposing playback controls
+
+#### Scenario: Playback controls are identifiable
+- **WHEN** the player is shown for the selected group
+- **THEN** previous, play or pause, next, and mute are presented as round icon buttons whose accessible names describe their current action
 
 ### Requirement: Show playback progress
 The application SHALL show the selected group's elapsed playback position and track duration when available, and SHALL indicate when progress information is unavailable or stale.
@@ -92,8 +115,12 @@ The application SHALL let authorized controllers view and adjust the volume and 
 - **THEN** the application shows the names and current volume and mute states of rooms in the selected group, not rooms belonging only to other groups
 
 #### Scenario: Adjust a room
-- **WHEN** a controller changes a room's volume or mute state
+- **WHEN** a controller changes a room's volume by releasing its slider, or changes its mute state
 - **THEN** the application targets that room and shows the state confirmed by Sonos, including any resulting group-volume change
+
+#### Scenario: Room slider is moved but not released
+- **WHEN** a controller is still dragging a room's volume slider
+- **THEN** the application sends no room command and a refresh does not overwrite the position being chosen
 
 #### Scenario: Fixed room volume
 - **WHEN** a room reports a fixed volume
