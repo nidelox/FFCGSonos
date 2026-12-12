@@ -9,8 +9,18 @@ client secret in the vault.
 ## Provisioning and retention
 
 Deploy to an existing resource group in incremental mode using Azure CLI and
-Bicep. Choose an `environmentName` once and keep it and the resource group
-unchanged: together they determine the storage and vault names. The deploying
+Bicep. Names follow the [Cloud Adoption Framework naming guidance](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/resource-naming)
+using the resource-type abbreviation, workload, environment, and region code.
+For example, `ca-sonos-prod-swe` is the app,
+`cae-sonos-prod-swe` is its environment, `log-sonos-prod-swe` is the Log
+Analytics workspace, and `kv-sonos-prod-swe` is the Key Vault. The storage
+account uses the CAF `st` abbreviation and omits separators as required by
+Azure. Choose `environmentName` and `regionCode` once and keep them and the
+resource group unchanged: they determine the persistent resource names.
+`regionCode` is a short lowercase code for the Azure location (default `swe`
+for Sweden Central). Names are deterministic and have no instance or unique
+suffix; storage account and Key Vault names must be globally available, or
+Azure will reject the deployment. The deploying
 identity needs permission to create storage accounts, blob containers, vaults,
 and keys. Register the `Microsoft.Storage` and `Microsoft.KeyVault` resource
 providers first if necessary.
@@ -20,7 +30,7 @@ az bicep build --file .\persistence.bicep
 az deployment group what-if `
   --resource-group <resource-group> `
   --template-file .\persistence.bicep `
-  --parameters environmentName=<stable-environment-name>
+  --parameters environmentName=prod regionCode=swe
 ```
 
 Review the what-if result before deploying. The default storage SKU is
@@ -71,6 +81,7 @@ resources only when the operator explicitly runs the `create` command.
 
    ```powershell
    $env:OFFICE_SONOS_ENVIRONMENT = '<stable-environment-name>'
+   $env:OFFICE_SONOS_REGION_CODE = 'swe'
    $env:OFFICE_SONOS_IMAGE = 'ghcr.io/<owner>/<image>:<tag>'
    $env:OFFICE_SONOS_BOOTSTRAP = 'true'
    $env:GHCR_USERNAME = '<github-username>'
@@ -152,6 +163,7 @@ Configure these GitHub Actions repository variables:
 | `AZURE_SUBSCRIPTION_ID` | Subscription containing the target resource group |
 | `AZURE_RESOURCE_GROUP` | Target resource group |
 | `OFFICE_SONOS_ENVIRONMENT` | Same stable environment name used for bootstrap |
+| `OFFICE_SONOS_REGION_CODE` | Short lowercase region code used in resource names; defaults to `swe` |
 | `OFFICE_SONOS_STORAGE_SKU` | Bootstrap storage SKU; defaults to `Standard_LRS` |
 | `OFFICE_SONOS_KEY_VAULT_SKU` | Bootstrap vault SKU; defaults to `standard` |
 | `GHCR_IMAGE` | Lowercase package path, `ghcr.io/<owner>/<image>`, without tag or digest |

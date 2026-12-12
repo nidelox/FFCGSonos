@@ -4,8 +4,21 @@ targetScope = 'resourceGroup'
 param location string = resourceGroup().location
 
 @description('Stable environment identifier used to derive globally unique resource names.')
+@allowed([
+  'dev'
+  'test'
+  'qa'
+  'stage'
+  'prod'
+])
 @minLength(1)
+@maxLength(5)
 param environmentName string
+
+@description('Three-character lowercase Azure region code used in resource names.')
+@minLength(2)
+@maxLength(3)
+param regionCode string = 'swe'
 
 @description('Storage redundancy for the application data.')
 @allowed([
@@ -25,14 +38,13 @@ param storageSku string = 'Standard_LRS'
 ])
 param keyVaultSku string = 'standard'
 
-var suffix = uniqueString(resourceGroup().id, environmentName)
 var authorizationContainerName = 'sonos-authorization-state'
 var connectionContainerName = 'office-sonos-connections'
 var keyContainerName = 'office-sonos-keys'
 var dataProtectionKeyName = 'office-sonos-data-protection'
 
 resource storage 'Microsoft.Storage/storageAccounts@2026-09-01' = {
-  name: 'sonos${suffix}'
+  name: 'stsonos${environmentName}${regionCode}'
   location: location
   kind: 'StorageV2'
   sku: {
@@ -77,7 +89,7 @@ resource keyContainer 'Microsoft.Storage/storageAccounts/blobServices/containers
 }
 
 resource vault 'Microsoft.KeyVault/vaults@2026-05-15' = {
-  name: 'sonos-${suffix}'
+  name: 'kv-sonos-${environmentName}-${regionCode}'
   location: location
   properties: {
     tenantId: tenant().tenantId

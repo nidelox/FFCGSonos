@@ -1,6 +1,7 @@
 using './main.bicep'
 
 param environmentName = readEnvironmentVariable('OFFICE_SONOS_ENVIRONMENT')
+param regionCode = readEnvironmentVariable('OFFICE_SONOS_REGION_CODE', 'swe')
 param bootstrap = bool(readEnvironmentVariable('OFFICE_SONOS_BOOTSTRAP', 'false'))
 param image = readEnvironmentVariable('OFFICE_SONOS_IMAGE')
 param registryUsername = readEnvironmentVariable('GHCR_USERNAME')

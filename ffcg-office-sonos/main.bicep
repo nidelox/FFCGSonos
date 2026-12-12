@@ -1,8 +1,21 @@
 targetScope = 'resourceGroup'
 
 @description('Stable environment identifier; use the same value for every deployment.')
+@allowed([
+  'dev'
+  'test'
+  'qa'
+  'stage'
+  'prod'
+])
 @minLength(1)
+@maxLength(5)
 param environmentName string
+
+@description('Three-character lowercase Azure region code used in resource names, for example swe for Sweden Central.')
+@minLength(2)
+@maxLength(3)
+param regionCode string = 'swe'
 
 @description('Azure region for the application resources.')
 param location string = resourceGroup().location
@@ -60,13 +73,14 @@ param storageSku string = 'Standard_LRS'
 ])
 param keyVaultSku string = 'standard'
 
-var suffix = uniqueString(resourceGroup().id, environmentName)
-var appName = 'office-sonos-${suffix}'
+var resourceNameSuffix = 'sonos-${environmentName}-${regionCode}'
+var appName = 'ca-${resourceNameSuffix}'
 
 module persistence './persistence.bicep' = {
   name: 'office-sonos-persistence'
   params: {
     environmentName: environmentName
+    regionCode: regionCode
     location: location
     storageSku: storageSku
     keyVaultSku: keyVaultSku
@@ -74,7 +88,7 @@ module persistence './persistence.bicep' = {
 }
 
 resource workspace 'Microsoft.OperationalInsights/workspaces@2026-03-01' = {
-  name: 'office-sonos-logs-${suffix}'
+  name: 'log-${resourceNameSuffix}'
   location: location
   properties: {
     sku: {
@@ -85,7 +99,7 @@ resource workspace 'Microsoft.OperationalInsights/workspaces@2026-03-01' = {
 }
 
 resource environment 'Microsoft.App/managedEnvironments@2026-07-01' = {
-  name: 'office-sonos-env-${suffix}'
+  name: 'cae-${resourceNameSuffix}'
   location: location
   properties: {
     environmentMode: 'ConsumptionOnly'
@@ -134,7 +148,7 @@ resource app 'Microsoft.App/containerApps@2026-07-01' = {
     template: {
       containers: [
         {
-          name: 'office-sonos'
+          name: appName
           image: bootstrap ? 'mcr.microsoft.com/k8se/quickstart:latest' : image
           resources: {
             cpu: json('0.5')
