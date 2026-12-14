@@ -46,6 +46,12 @@ must then configure the Sonos secret and external redirect URIs and deploy the
 real private GHCR image with `bootstrap=false`. Do not run bootstrap again
 against a live application: it would replace the current revision.
 
+Each app replica has 0.25 vCPU and 0.5 GiB of memory. A cron scaling rule
+targets one replica on weekdays from 08:00 to 18:00 in the `Europe/Stockholm`
+time zone, including daylight-saving changes. Outside those hours, the app can
+scale to zero and HTTP requests can start it again. Scaling is not instantaneous;
+the default cooldown after activity is five minutes.
+
 The app's identity receives Storage Blob Data Contributor at storage-account
 scope because the application calls `CreateIfNotExists` for its state and
 connection containers. It also receives Key Vault Secrets User and Key Vault

@@ -271,10 +271,12 @@ the SPA redirect URI and the full
 `https://<application-host>/api/sonos/callback` URL with the Sonos integration.
 
 Use single-revision mode, set the minimum replica count to `0` and the maximum
-to `1` per revision. Scale-to-zero can add cold-start delay. During a revision
-update, old and new revisions may overlap briefly, so keep the shared connection,
-OAuth state and Data Protection keys in the durable storage described above;
-do not rely on container-local files.
+to `1` per revision, with 0.25 vCPU and 0.5 GiB per replica. A scheduled rule
+targets one replica on weekdays from 08:00 to 18:00 `Europe/Stockholm` time;
+HTTP requests can still start a replica outside those hours. Scale-to-zero can
+add cold-start delay. During a revision update, old and new revisions may overlap
+briefly, so keep the shared connection, OAuth state and Data Protection keys in
+the durable storage described above; do not rely on container-local files.
 
 Enable the system-assigned managed identity. Configure the `AzureAd` tenant ID,
 API client ID and audience; `Sonos:ClientId` and the HTTPS `Sonos:RedirectUri`;

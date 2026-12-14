@@ -151,8 +151,8 @@ resource app 'Microsoft.App/containerApps@2026-07-01' = {
           name: appName
           image: bootstrap ? 'mcr.microsoft.com/k8se/quickstart:latest' : image
           resources: {
-            cpu: json('0.5')
-            memory: '1Gi'
+            cpu: json('0.25')
+            memory: '0.5Gi'
           }
           env: bootstrap ? [] : [
             {
@@ -205,6 +205,28 @@ resource app 'Microsoft.App/containerApps@2026-07-01' = {
       scale: {
         minReplicas: 0
         maxReplicas: 1
+        rules: [
+          {
+            name: 'http'
+            http: {
+              metadata: {
+                concurrentRequests: '10'
+              }
+            }
+          }
+          {
+            name: 'weekday-office-hours'
+            custom: {
+              type: 'cron'
+              metadata: {
+                timezone: 'Europe/Stockholm'
+                start: '0 8 * * 1-5'
+                end: '0 18 * * 1-5'
+                desiredReplicas: '1'
+              }
+            }
+          }
+        ]
       }
     }
   }
